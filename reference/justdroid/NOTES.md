@@ -28,11 +28,11 @@ runtime; offline it falls back to the site's own simulated chart.
    on loop, a saw), hazard tape. An ASCII glyph atlas morphs the green phosphor image into the real screenshot
    (`assets/screen/main-*.jpg`) of the site behind. Post: bloom, bokeh and edge chromatic aberration.
 2. On START the camera pushes into the CRT and hands over to **the site**: a workshop room built from the four `ws-*` images, with an
-   **asymmetric (off-axis) frustum** computed from the viewer's head position, so the room looks like a window into a
+   **asymmetric (off-axis) frustum** computed from a "head" position driven by the mouse, so the room looks like a window into a
    box. DROID (a rigged GLB with Idle and Walk clips) stands in the middle; the parachute is part of the back-wall picture.
    A 3D "DROID" title floats above him. Full detail, with line references, in BREAKDOWN.md.
 3. The back wall is a **fake macOS desktop** drawn to a canvas texture: menu bar, a Dock with hover zoom
-   (apps + BUY + socials, hit-tested on the zoomed geometry), dark title bars with traffic lights, notification toasts
-   bottom-right and a contract-address chip. Side walls: a green hologram screen of DROID, and a live candlestick chart
+   (apps + BUY + socials, hit-tested on the zoomed geometry), dark title bars with traffic lights and a contract-address chip (a toast/notification
+   element exists in the code but is permanently hidden). Side walls: a green hologram screen of DROID, and a live candlestick chart
    (DexScreener → GeckoTerminal OHLCV, simulated until data arrives).
 4. Gallery: a 3×3 grid of illustration thumbnails, paged.
