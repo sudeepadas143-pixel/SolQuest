@@ -21,15 +21,16 @@ runtime; offline it falls back to the site's own simulated chart.
   Montserrat, Russo One and Silkscreen from Google Fonts.
 
 ## How it plays (code comments are in Indonesian)
-1. **Preloader**: a night desert wall with a **metal pull-ring on a chain**. A 3D "console" with a CRT screen shows a
-   green phosphor boot and START prompt, with loading progress read live from the iframe (same origin). Procedural
-   textures for worn cream paint and rust, die-cut vinyl stickers, two pegboards with 3D tools (gears turn on loop, a
-   saw), hazard tape. An ASCII glyph atlas morphs the green phosphor image into the real screenshot
+1. **Preloader**: a night desert wall with a game-console-shaped device hanging from a **metal ring on a chain**, swinging
+   on a pendulum (you can shove it, not pull it). Its CRT screen shows a green phosphor boot and a PRESS START prompt,
+   with loading progress read live from the iframe (same origin). You enter with START / A / Enter or a tap on the screen.
+   Procedural textures for worn cream paint and rust, die-cut vinyl stickers, two pegboards with 3D tools (gears turn
+   on loop, a saw), hazard tape. An ASCII glyph atlas morphs the green phosphor image into the real screenshot
    (`assets/screen/main-*.jpg`) of the site behind. Post: bloom, bokeh and edge chromatic aberration.
-2. Pull or click, and the preloader opens onto **the site**: a workshop room built from the four `ws-*` images, with an
+2. On START the camera pushes into the CRT and hands over to **the site**: a workshop room built from the four `ws-*` images, with an
    **asymmetric (off-axis) frustum** computed from the viewer's head position, so the room looks like a window into a
-   box. DROID stands in the middle under a parachute (frozen mid-air before gravity kicks in), with a 3D "DROID" title
-   above him.
+   box. DROID (a rigged GLB with Idle and Walk clips) stands in the middle; the parachute is part of the back-wall picture.
+   A 3D "DROID" title floats above him. Full detail, with line references, in BREAKDOWN.md.
 3. The back wall is a **fake macOS desktop** drawn to a canvas texture: menu bar, a Dock with hover zoom
    (apps + BUY + socials, hit-tested on the zoomed geometry), dark title bars with traffic lights, notification toasts
    bottom-right and a contract-address chip. Side walls: a green hologram screen of DROID, and a live candlestick chart
