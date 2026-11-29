@@ -1,0 +1,1564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$DROID</title>
+<meta name="description" content="Just Droid">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" sizes="32x32" href="/main/assets/clanker-favicon-32.png?v=2">
+<link rel="icon" type="image/png" sizes="64x64" href="/main/assets/clanker-favicon.png?v=2">
+<link rel="apple-touch-icon" href="/main/assets/clanker-apple-touch-icon.png?v=2">
+<link rel="canonical" href="https://justdroid.fun/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://justdroid.fun/">
+<meta property="og:site_name" content="DROID">
+<meta property="og:title" content="DROID">
+<meta property="og:description" content="Just Droid">
+<meta property="og:image" content="https://justdroid.fun/main/assets/clanker-og.jpg?v=3">
+<meta property="og:image:secure_url" content="https://justdroid.fun/main/assets/clanker-og.jpg?v=3">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Five DROID robots unpacking a cardboard box in a workshop.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DROID">
+<meta name="twitter:description" content="Just Droid">
+<meta name="twitter:image" content="https://justdroid.fun/main/assets/clanker-og.jpg?v=3">
+<meta name="twitter:image:alt" content="Five DROID robots unpacking a cardboard box in a workshop."><style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#f4e6cc;
+    font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',system-ui,sans-serif}
+  /* touch-action:none: tanpa ini browser merebut gesture jari, mengirim pointercancel,
+     dan seretan jendela putus di tengah jalan; pinch juga men-zoom halaman tanpa bisa kembali.
+     Hanya di canvas - panel #startWin tetap bisa di-scroll di layar kecil. */
+  canvas.scene{position:fixed;inset:0;display:block;touch-action:none}
+  /* HUD = notifikasi gaya macOS di kanan-bawah; muncul sekilas lalu memudar */
+  #hud{display:none!important;position:fixed;right:14px;bottom:52px;max-width:320px;background:#2a2a2ee6;color:#eee;
+    border:1px solid #ffffff2b;border-radius:12px;box-shadow:0 8px 24px #000a;
+    padding:9px 13px;font-size:12px;z-index:5;pointer-events:none;line-height:1.5;
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    opacity:0;transition:opacity .45s}
+  #hud .hud-t{font-weight:700;color:#fff;margin-bottom:2px}
+  #flips{display:none}
+  #flips.legacy{position:fixed;left:12px;bottom:12px;z-index:6;gap:8px}
+  #flips button{font-size:14px;padding:8px 12px;border-radius:10px;border:1px solid #6c4c3b;background:#2a1913cc;color:#f4e6cc}
+  #depthCtl{display:flex;align-items:center;gap:6px;font-size:13px;color:#f4e6cc;padding:8px 12px;border-radius:10px;border:1px solid #6c4c3b;background:#2a1913cc}
+  #depthCtl input{width:110px;accent-color:#e0a368}
+  #boot{position:fixed;inset:0;z-index:100;background:#000;display:grid;place-items:center;text-align:center;padding:24px;box-sizing:border-box}
+  #boot[hidden]{display:none}
+  .boot-panel{width:min(340px,100%)}
+  .boot-mark{display:block;width:100%;height:auto}
+  #boot progress{width:50%;height:6px;accent-color:#e0a368;border:0;display:block;margin:40px auto 0}
+  #boot progress::-webkit-progress-bar{background:#3a2519}
+  #boot progress::-webkit-progress-value{background:#e0a368}
+  #boot progress::-moz-progress-bar{background:#e0a368}
+  #boot-status{display:none}
+  #boot-retry{background:#e0a368;color:#1a100b;border:0;border-radius:6px;padding:12px 20px;font-weight:700;cursor:pointer}
+  #boot-retry:focus-visible{outline:2px solid white;outline-offset:4px}
+</style>
+</head>
+<body>
+
+<div id="boot" aria-label="DROID startup">
+  <div class="boot-panel">
+    <img class="boot-mark" src="assets/clanker-wordmark.svg?v=droid1" alt="DROID">
+    <progress id="boot-progress" max="6" value="0" aria-label="Loading desktop assets"></progress>
+    <p id="boot-status" role="status" aria-live="polite">Booting DROID...</p>
+    <button id="boot-retry" hidden onclick="location.reload()">Try again</button>
+  </div>
+</div>
+<script>
+window.failBoot=()=>{
+  document.getElementById('boot-status').textContent='Assets failed to load. Check your connection and try again.';
+  document.getElementById('boot-retry').hidden=false;
+};
+window.bootTimer=setTimeout(window.failBoot,30000);
+</script>
+<div id="hud">loading…</div>
+
+<div id="flips"><button id="fx">⇋ flip X</button><button id="fy">⇅ flip Y</button><button id="fm">view mode</button>
+  <label id="depthCtl">depth <input id="depth" type="range" min="0.4" max="2.5" step="0.05" value="0.4"></label></div>
+
+<script type="importmap">
+{"imports":{
+  "three":"./vendor/three/build/three.module.js",
+  "three/addons/":"./vendor/three/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
+import {FontLoader} from 'three/addons/loaders/FontLoader.js';
+import {TextGeometry} from 'three/addons/geometries/TextGeometry.js';
+
+const boot=document.getElementById('boot');
+const bootStarted=performance.now();
+let CFG,getBuyUrl,getChartBrand;
+try {
+  document.getElementById('boot-status').textContent='Loading project settings...';
+  const projectConfig=await import('./config.js?v=ca1795930997');
+  getBuyUrl=projectConfig.getBuyUrl; getChartBrand=projectConfig.getChartBrand;
+  CFG=await projectConfig.loadProjectConfig();
+} catch(error) {
+  clearTimeout(window.bootTimer);
+  window.failBoot();
+  document.getElementById('boot-status').textContent=error.message.startsWith('config.js:')
+    ? error.message : 'Settings failed to load. Please try again.';
+  throw error;
+}
+if(CFG.title){
+  document.title=CFG.title;
+  for(const selector of ['meta[property="og:title"]','meta[name="twitter:title"]'])
+    document.querySelector(selector).content=CFG.title;
+}
+if(CFG.description){
+  for(const selector of ['meta[name="description"]','meta[property="og:description"]','meta[name="twitter:description"]'])
+    document.querySelector(selector).content=CFG.description;
+}
+if(CFG.twitter_url){
+  for(const name of ['twitter:site','twitter:creator']){
+    const meta=document.createElement('meta');
+    meta.name=name;meta.content='@'+new URL(CFG.twitter_url).pathname.split('/')[1];
+    document.head.append(meta);
+  }
+}
+// ---------- setup dasar ----------
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.domElement.className='scene';
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+scene.fog = new THREE.Fog(0x000000, 14, 30);
+
+// Layar = jendela di z=0 dengan tinggi H unit; ruangan memanjang ke z negatif.
+const H = 3, NEAR = 0.1, FAR = 100;
+// fallback 16:9 saat window belum punya ukuran (tab tersembunyi dsb.)
+const aspect=()=>(innerWidth>0&&innerHeight>0)?innerWidth/innerHeight:16/9;
+const depthSlider=document.getElementById('depth');
+let depthScale=+depthSlider.value;
+let W = H*Math.max(2,aspect()), DEPTH = W*depthScale;
+const camera = new THREE.PerspectiveCamera(); // proyeksi diisi manual tiap frame
+scene.add(camera);
+
+// ---------- wallpaper per layar: ilustrasi pill gangster ----------
+// urutan sama dengan wallMeshes: 0 ujung (utama), 1 lantai, 2 plafon, 3 kiri, 4 kanan
+const WP_SRC=['assets/wp-main-parachute.webp?v=2','assets/ws-floor.webp?v=2','assets/ws-ceiling.webp?v=1','assets/ws-left.webp?v=1','assets/ws-right.webp?v=1']; // dinding/lantai/plafon = bengkel robot (scripts/render-workshop.mjs)
+const wpImgs=[], wpGlow=[];
+let logoImg=null, otcImg=null, dexImg=null, stonkImg=null;
+function loadImg(src){return new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src;});}
+function avgColor(im){ // warna rata-rata wallpaper = warna cahaya yang dipancarkan layar itu
+  const c=document.createElement('canvas');c.width=c.height=1;
+  const g=c.getContext('2d');g.drawImage(im,0,0,1,1);
+  const d=g.getImageData(0,0,1,1).data;
+  const col=new THREE.Color(d[0]/255,d[1]/255,d[2]/255);
+  const hsl={};col.getHSL(hsl);
+  col.setHSL(hsl.h,Math.min(1,hsl.s*1.3),Math.max(.5,hsl.l)); // diangkat agar pendarnya terlihat
+  return col;
+}
+function coverDraw(g,im,cw,chh){
+  const s=Math.max(cw/im.width,chh/im.height), w=im.width*s, h=im.height*s;
+  g.drawImage(im,(cw-w)/2,(chh-h)/2,w,h);
+}
+// CA dan semua tujuan sosial/BUY hanya berasal dari config.js.
+function buyUrl(){
+  return getBuyUrl(CFG);
+}
+// tombol sosial quick-launch di Dock - hanya yang terisi yang muncul.
+// [jenis ikon, url, ikon custom (icon_url) atau label untuk fallback]
+const socials=()=>[['x',CFG.twitter_url,CFG.twitter_icon_url],['tg',CFG.telegram_url,CFG.telegram_icon_url],
+  ['com',CFG.community_url,CFG.community_icon_url],
+  ...CFG.social_links.map(l=>['link',l.url,l.icon_url,l.label])].filter(s=>s[1]);
+// logo resmi dari admin (scripts/extract-brand-icons.mjs) + ikon custom dari config
+const BRAND_FILES={float:'float.png',pumpfun:'pumpfun.svg',stonkfun:'stonkfun.svg',jup:'jupiter.svg',raydium:'raydium.svg',axiom:'axiom.svg',
+  bullx:'bullx.png',pons:'pons.png',dexscreener:'dexscreener.svg',birdeye:'birdeye.png',photon:'photon.svg',geckoterminal:'geckoterminal.svg',
+  x:'x.svg',tg:'telegram.svg',com:'community.svg'};
+const brandImgs={}, customImgs=new Map();
+// ikon eksternal: tanpa CORS gambar gagal dimuat (bukan menodai kanvas WebGL) → jatuh ke ikon default/label
+function loadExternalImg(src){return new Promise(res=>{const im=new Image();im.crossOrigin='anonymous';im.referrerPolicy='no-referrer';
+  im.onload=()=>res(im);im.onerror=()=>res(null);im.src=src;});}
+// ikon default (X/Telegram/Community) diwarnai putih seperti CSS mask + currentColor di prompt admin
+function tintWhite(im){const c=document.createElement('canvas');c.width=c.height=96;const g=c.getContext('2d');
+  g.drawImage(im,0,0,96,96);g.globalCompositeOperation='source-in';g.fillStyle='#fff';g.fillRect(0,0,96,96);return c;}
+// dijalankan setelah modul selesai dievaluasi, supaya BTABS/loadDex sudah ada
+Promise.resolve().then(()=>{
+  if(CFG.twitter_url){BTABS[0].url=CFG.twitter_url;BTABS[0].real=true;}
+  if(CFG.community_url){BTABS[1].url=CFG.community_url;BTABS[1].real=true;}
+  const dexUrl=CFG.dexscreener_url;
+  if(dexUrl){BTABS[2].url=dexUrl;BTABS[2].real=true;}
+  buildRoom();                                   // gambar ulang: ikon BUY + chip CA
+  if(CFG.contract_address){ loadDex(); setInterval(loadDex,60000); }
+});
+let mainScreen=null; // {cnv,ctx,tex} - digambar ulang tiap frame di animate() (jam taskbar)
+const parachutePages=[];
+let parachuteStart=null;
+function drawParachute(g,cw,chh,t){
+  if(parachuteStart===null||!parachutePages.length)return false;
+  const elapsed=Math.max(0,t-parachuteStart);
+  if(elapsed>=6){parachutePages.length=0;return false;}
+  const frame=Math.min(71,Math.floor(elapsed*12)),cell=frame%24;
+  const scale=Math.max(cw/736,chh/368),w=736*scale,h=368*scale;
+  g.drawImage(parachutePages[Math.floor(frame/24)],(cell%6)*736,Math.floor(cell/6)*368,
+    736,368,(cw-w)/2,(chh-h)/2,w,h);
+  return true;
+}
+function drawScreen(g,cw,chh,idx,t){
+  const im=wpImgs[idx];
+  if(idx===0&&drawParachute(g,cw,chh,t)){ /* frame sequence drawn */ }
+  else if(im){ coverDraw(g,im,cw,chh); }
+  else{ // fallback saat gambar belum termuat
+    let gr=g.createLinearGradient(0,0,cw,chh);
+    gr.addColorStop(0,'#1a100b');gr.addColorStop(.55,'#3a2519');gr.addColorStop(1,'#120a06');
+    g.fillStyle=gr;g.fillRect(0,0,cw,chh);
+  }
+  drawDesktopUI(g,cw,chh,idx===0,t);
+}
+// Ikon desktop 24px digambar di canvas; OTC memakai SVG resmi.
+// petak gelap ber-rim tipis: ikon terang tetap terbaca di atas wallpaper senja yang terang
+function iconTile(g,L,T){
+  g.fillStyle='#1a120d';g.beginPath();g.roundRect(L,T+2,24,20,5);g.fill();
+  g.strokeStyle='rgba(224,163,104,.55)';g.lineWidth=.8;g.beginPath();g.roundRect(L+.4,T+2.4,23.2,19.2,5);g.stroke();
+}
+// gambar di dalam kotak tanpa mengubah rasio aspek
+function fitImg(g,im,x,y,w,h){const iw=im.width||im.naturalWidth||w,ih=im.height||im.naturalHeight||h,s=Math.min(w/iw,h/ih); // SVG tanpa ukuran: anggap pas kotak
+  g.drawImage(im,x+(w-iw*s)/2,y+(h-ih*s)/2,iw*s,ih*s);}
+function drawIcon(g,type,x,y,item){
+  const L=x-12,T=y-19;
+  if(type==='folder'){
+    iconTile(g,L,T);
+    g.fillStyle='#d68a3c';g.beginPath();g.roundRect(L+4,T+6,7,3,[1.5,1.5,0,0]);g.fill();
+    g.fillStyle='#f6c863';g.beginPath();g.roundRect(L+4,T+8,16,10,1.5);g.fill();
+    g.fillStyle='#ffe3a0';g.fillRect(L+5,T+9,14,2);
+  }else if(type==='ie'){ // Safari: kompas biru dengan jarum
+    let gr=g.createLinearGradient(0,T+1,0,T+23);
+    gr.addColorStop(0,'#f2bd80');gr.addColorStop(1,'#c46a30');
+    g.fillStyle=gr;g.beginPath();g.arc(x,T+12,11,0,7);g.fill();
+    g.strokeStyle='#fff';g.lineWidth=1;g.beginPath();g.arc(x,T+12,9,0,7);g.stroke();
+    g.save();g.translate(x,T+12);g.rotate(-.7);
+    g.fillStyle='#fff';g.beginPath();g.moveTo(0,-8);g.lineTo(2.5,0);g.lineTo(-2.5,0);g.closePath();g.fill();
+    g.fillStyle='#F2B233';g.beginPath();g.moveTo(0,8);g.lineTo(2.5,0);g.lineTo(-2.5,0);g.closePath();g.fill();
+    g.restore();
+  }else if(type==='media'){
+    iconTile(g,L,T);
+    g.fillStyle='#e0a368';g.beginPath();g.moveTo(L+9,T+7);g.lineTo(L+18,T+12);g.lineTo(L+9,T+17);g.closePath();g.fill();
+  }else if(type==='cmd'){ // Terminal macOS: kotak gelap rounded dengan prompt
+    g.fillStyle='#1c1c1e';g.beginPath();g.roundRect(L,T+2,24,20,5);g.fill();
+    g.strokeStyle='#666';g.lineWidth=1;g.beginPath();g.roundRect(L+.5,T+2.5,23,19,5);g.stroke();
+    g.fillStyle='#eee';g.font='bold 10px monospace';g.fillText('>_',L+4,T+16);
+  }else if(type==='pump'){
+    g.save();g.translate(x,T+12);g.rotate(-Math.PI/4);
+    g.beginPath();g.roundRect(-12,-6,24,12,6);g.clip();
+    g.fillStyle='#f5f5f5';g.fillRect(-12,-6,12,12);
+    g.fillStyle='#5ef3a5';g.fillRect(0,-6,12,12);g.restore();
+  }else if(type==='otc'&&otcImg){
+    g.drawImage(otcImg,L+1,T+1,22,22);
+  }else if(type==='stonk'&&stonkImg){
+    iconTile(g,L,T); g.drawImage(stonkImg,L+4,T+4,16,16);
+  }else if(item&&item[2]?.startsWith('img:')&&customImgs.get(item[2].slice(4))){   // icon_url custom dari admin
+    iconTile(g,L,T); fitImg(g,customImgs.get(item[2].slice(4)),L+3,T+4,18,16);
+  }else if((type==='buy'||type==='chart')&&brandImgs[item?.[2]?.slice(6)]){       // logo resmi platform, warna asli
+    iconTile(g,L,T); fitImg(g,brandImgs[item[2].slice(6)],L+3,T+4,18,16);
+  }else if(type==='chart'&&!item?.[1]?.startsWith('url:')){                      // chart belum diisi: ikon grafik generik
+    iconTile(g,L,T); g.strokeStyle='#e0a368';g.lineWidth=1.6;g.lineJoin='round';
+    g.beginPath();g.moveTo(L+5,T+17);g.lineTo(L+9,T+12);g.lineTo(L+13,T+14);g.lineTo(L+19,T+7);g.stroke();
+    g.fillStyle='rgba(224,163,104,.5)';g.fillRect(L+5,T+18,14,1);
+  }else if(type==='chart'&&dexImg){
+    iconTile(g,L,T); g.drawImage(dexImg,L+3,T+3,18,18);
+  }else if(type==='buy'||type==='chart'||type==='link'){                           // tanpa logo: label teks
+    iconTile(g,L,T);
+    const label=type==='link'?(item?.[3]||'?').slice(0,2).toUpperCase():type==='buy'?'BUY':'CHT';
+    g.fillStyle='#e0a368';g.font=`bold ${label.length>2?7:9}px sans-serif`;g.textAlign='center';g.fillText(label,x,T+15);g.textAlign='left';
+  }else if((type==='x'||type==='tg'||type==='com')&&brandImgs[type]){             // ikon default dari admin, putih
+    iconTile(g,L,T); g.drawImage(brandImgs[type],L+5,T+5,14,14);
+  }else if(type==='x'){
+    g.fillStyle='#000';g.beginPath();g.roundRect(L,T+2,24,20,4);g.fill();
+    g.save();g.translate(L+4,T+4);g.scale(16/24,16/24);
+    g.fillStyle='#fff';g.fill(new Path2D('M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932zM17.61 20.644h2.039L6.486 3.24H4.298z'));
+    g.restore();
+  }else if(type==='tg'){
+    g.fillStyle='#29A9EB';g.beginPath();g.arc(x,T+12,11,0,7);g.fill();
+    g.fillStyle='#fff';g.beginPath();g.moveTo(x-6,T+13);g.lineTo(x+7,T+7);g.lineTo(x+2,T+18);g.closePath();g.fill();
+  }else if(type==='com'){ // Three people, white on black.
+    g.fillStyle='#000';g.beginPath();g.roundRect(L,T+2,24,20,4);g.fill();
+    g.fillStyle='#fff';
+    g.beginPath();g.arc(x-6,T+9,2.5,0,7);g.fill();
+    g.beginPath();g.arc(x+6,T+9,2.5,0,7);g.fill();
+    g.beginPath();g.roundRect(x-10,T+12,8,6,3);g.fill();
+    g.beginPath();g.roundRect(x+2,T+12,8,6,3);g.fill();
+    g.fillStyle='#000';g.beginPath();g.arc(x,T+8,4,0,7);g.fill();
+    g.beginPath();g.roundRect(x-5,T+11,10,9,4);g.fill();
+    g.fillStyle='#fff';g.beginPath();g.arc(x,T+8,3,0,7);g.fill();
+    g.beginPath();g.roundRect(x-4,T+12,8,7,3);g.fill();
+  }
+}
+// Dock macOS di layar utama: aplikasi + BUY + sosial dari config.js, satu baris di bawah.
+// Geometri dipakai bersama oleh drawDesktopUI (gambar) dan wallIconClick (hit test).
+function dockItems(){
+  const it=[['folder','app:gallery'],['media','app:wmplayer']];
+  // Buy/Chart/X/Telegram/Community selalu tampil; yang belum diisi admin memakai aksi "empty:" (flash, tanpa URL)
+  const buy=buyUrl();
+  // logo platform tampil begitu buy_platform dipilih; tanpa CA tombolnya nonaktif (flash, tanpa href)
+  it.push(['buy',buy?'url:'+buy:'empty:Buy coming soon',CFG.buy_platform?'brand:'+CFG.buy_platform:'']);
+  if(false)
+    it.push(['stonk','url:https://www.stonkfun.xyz/token/'+encodeURIComponent(CFG.contract_address)]);
+  const chartBrand=getChartBrand(CFG.dexscreener_url,CFG.chart_platform);   // logo tampil begitu platform dipilih
+  it.push(['chart',CFG.dexscreener_url?'url:'+CFG.dexscreener_url:'empty:Chart coming soon',chartBrand?'brand:'+chartBrand:'']);
+  for(const [type,url,icon,name] of [['x',CFG.twitter_url,CFG.twitter_icon_url,'X'],['tg',CFG.telegram_url,CFG.telegram_icon_url,'Telegram'],
+    ['com',CFG.community_url,CFG.community_icon_url,'Community']]){
+    if((type==='tg'||type==='com')&&!url)continue;                          // Telegram disembunyikan sampai link-nya diisi admin
+    it.push([type,url?'url:'+url:'empty:'+name+' link not set yet',icon?'img:'+icon:'']);
+  }
+  socials().filter(s=>s[0]==='link').forEach(s=>it.push([s[0],'url:'+s[1],s[2]?'img:'+s[2]:'',s[3]]));
+  return it;
+}
+function dockGeom(cw,chh){
+  const items=dockItems(), S=40, GAP=8;
+  const dw=items.length*(S+GAP)+GAP, dh=S+12;
+  return {items,S,GAP,dw,dh,dx:(cw-dw)/2,dy:chh-dh-8};
+}
+// --- "Liquid Glass" ala Apple, digambar langsung di kanvas ---
+// Tidak ada CSS backdrop-filter di sini (UI ini tekstur kanvas di dinding 3D), jadi
+// efeknya dibangun manual: 1) area di BELAKANG panel disalin lalu di-blur → frosted,
+// 2) tint gradien tipis → badan kaca, 3) rim terang + kilau atas → pembiasan tepi.
+const _gcv=document.createElement('canvas'), _gx=_gcv.getContext('2d');
+function glassPanel(g,x,y,w,h,r,opt){
+  opt=opt||{};
+  const blur=opt.blur||10, tint=opt.tint||.18, pad=Math.ceil(blur*2);
+  // sheen: kilau atas (dikecilkan untuk panel kecil agar teks tetap terbaca)
+  // scrim: lapisan gelap rata di atas latar blur → kontras teks putih terjaga
+  const sheen=opt.sheen==null?.34:opt.sheen, scrim=opt.scrim||0;
+  const sx=Math.max(0,Math.floor(x-pad)), sy=Math.max(0,Math.floor(y-pad));
+  const sw=Math.ceil(w+pad*2), sh=Math.ceil(h+pad*2);
+  if(sw<=0||sh<=0) return;
+  _gcv.width=sw; _gcv.height=sh;
+  _gx.clearRect(0,0,sw,sh);
+  _gx.drawImage(g.canvas,sx,sy,sw,sh,0,0,sw,sh);   // ambil latar apa adanya
+  g.save();
+  g.beginPath(); g.roundRect(x,y,w,h,r); g.clip();
+  g.filter='blur('+blur+'px) saturate(1.7)';        // frosted + warna sedikit terangkat
+  g.drawImage(_gcv,sx,sy);
+  g.filter='none';
+  if(scrim>0){ g.fillStyle='rgba(8,11,18,'+scrim+')'; g.fillRect(x,y,w,h); }
+  const gr=g.createLinearGradient(0,y,0,y+h);       // badan kaca
+  gr.addColorStop(0,'rgba(255,255,255,'+(tint*.55)+')');
+  gr.addColorStop(.5,'rgba(198,214,236,'+(tint*.26)+')');
+  gr.addColorStop(1,'rgba(9,13,22,'+(tint*.95)+')');
+  g.fillStyle=gr; g.fillRect(x,y,w,h);
+  if(sheen>0){                                      // kilau spekular sisi atas
+    const sp=g.createLinearGradient(0,y,0,y+h*.45);
+    sp.addColorStop(0,'rgba(255,255,255,'+sheen+')');
+    sp.addColorStop(1,'rgba(255,255,255,0)');
+    g.fillStyle=sp; g.fillRect(x,y,w,h*.45);
+  }
+  g.restore();
+  const rim=g.createLinearGradient(0,y,0,y+h);      // tepi kaca: terang di atas & bawah
+  rim.addColorStop(0,'rgba(255,255,255,.78)');
+  rim.addColorStop(.45,'rgba(255,255,255,.14)');
+  rim.addColorStop(1,'rgba(255,255,255,.34)');
+  g.save(); g.strokeStyle=rim; g.lineWidth=1.2;
+  g.beginPath(); g.roundRect(x+.6,y+.6,w-1.2,h-1.2,Math.max(0,r-.6)); g.stroke();
+  g.restore();
+}
+
+// --- Dock ala macOS: magnifikasi gaussian + posisi parkir maskot ---
+let dockHoverPx=null;            // px kanvas saat kursor menunjuk Dock, null bila tidak
+let dockPxSmooth=0, dockAmt=0;   // dihaluskan tiap frame di animate()
+const DOCK_MAG=1.9, DOCK_RANGE=58;
+function dockScaleAt(cx){
+  if(dockAmt<=.001) return 1;
+  const d=dockPxSmooth-cx;
+  return 1+(DOCK_MAG-1)*dockAmt*Math.exp(-(d*d)/(2*DOCK_RANGE*DOCK_RANGE));
+}
+// satu sumber kebenaran untuk menggambar DAN hit-test: saat ikon membesar mereka
+// bergeser, jadi klik harus diuji pada posisi yang benar-benar terlihat.
+function dockLayout(cw,chh){
+  const {items,S,GAP,dw,dh,dx,dy}=dockGeom(cw,chh);
+  const sc=items.map((_,i)=>dockScaleAt(dx+GAP+i*(S+GAP)+S/2));
+  const w=sc.map(v=>S*v);                // lebar tiap slot ikut skalanya
+  const base=dy+dh-6;                    // ikon duduk di dasar Dock, tumbuh ke ATAS
+  let start;
+  if(dockAmt>.001){
+    // Ikon melebar, jadi deretan harus DIGESER agar ikon yang ditunjuk tetap berada
+    // tepat di bawah kursor - persis perilaku Dock macOS. Tanpa ini ikon "kabur"
+    // dari kursor dan klik meleset ke sela antar-ikon.
+    const u=Math.max(0,Math.min((dockPxSmooth-(dx+GAP))/(S+GAP),items.length));
+    const i0=Math.min(Math.floor(u),items.length-1), fr=u-i0;
+    let before=0; for(let i=0;i<i0;i++) before+=w[i]+GAP;
+    start=dockPxSmooth-(before+fr*(w[i0]+GAP));
+  }else{
+    const totalW=w.reduce((a,v)=>a+v+GAP,GAP);
+    start=dx+(dw-totalW)/2+GAP;          // terpusat saat tidak di-hover
+  }
+  let px=start;
+  const rects=items.map((it,i)=>{
+    const iw=w[i], r={it,iw,x0:px,x1:px+iw,cx:px+iw/2,cy:base-iw/2};
+    px+=iw+GAP; return r;
+  });
+  return {items,S,GAP,dw,dh,dx,dy,base,rects};
+}
+function drawDesktopUI(g,cw,chh,main,t){
+  // bezel monitor: garis gelap tipis saja agar tiap sisi terbaca sebagai layar terpisah
+  g.strokeStyle='#05070d';g.lineWidth=2;g.strokeRect(1,1,cw-2,chh-2);
+  if(main){
+    // menu bar macOS translusen di atas: logo, menu DROID, jam nyata di kanan
+    g.fillStyle='#141416d0';g.fillRect(0,0,cw,20);
+    if(logoImg)g.drawImage(logoImg,8,3,14,14);
+    g.fillStyle='#f2f2f2';g.font='bold 11px -apple-system,Helvetica,sans-serif';
+    g.fillText('DROID',30,14);
+    g.font='11px -apple-system,Helvetica,sans-serif';
+    let mx=30+g.measureText('DROID').width+16;
+    for(const m of ['File','Edit','View','Go','Window','Help']){
+      g.fillText(m,mx,14); mx+=g.measureText(m).width+16;
+    }
+    const d=new Date();
+    const clock=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]+' '
+      +String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+    g.textAlign='right';g.fillText(clock,cw-10,14);g.textAlign='left';
+    // Dock: panel rounded translusen berisi semua aplikasi & link
+    const {S,dw,dh,dx,dy,base,rects}=dockLayout(cw,chh);
+    glassPanel(g,dx,dy,dw,dh,dh/2,{blur:11,tint:.19});
+    for(const r of rects){
+      g.save();g.translate(r.cx,r.cy);g.scale(r.iw/24,r.iw/24); // drawIcon dirancang 24px
+      drawIcon(g,r.it[0],0,7,r.it);
+      g.restore();
+    }
+    // chip contract address: menempel tepat di atas Dock, selebar Dock, ikut membesar saat
+    // Dock di-zoom (hover). Teks dipotong di tengah (abcd…wxyz) agar muat. Klik = salin.
+    const c=caChip(g,cw,chh);
+    glassPanel(g,c.x,c.y,c.w,c.h,c.h/2,{blur:9,tint:.10,sheen:.05,scrim:.5});
+    g.save();
+    g.shadowColor='rgba(0,0,0,.85)'; g.shadowBlur=3; g.shadowOffsetY=.5;
+    g.font=`bold ${c.fs}px monospace`; g.textBaseline='middle';
+    g.fillStyle='#e0a368'; g.fillText('CA',c.x+c.h*.6,c.y+c.h/2+.5);
+    g.fillStyle='#fff'; g.fillText(c.text,c.x+c.h*.6+c.lab,c.y+c.h/2+.5);
+    if(c.copyable){
+      g.textAlign='right'; g.fillStyle=caCopiedAt&&performance.now()-caCopiedAt<1500?'#7dff6a':'rgba(255,255,255,.7)';
+      g.fillText(caCopiedAt&&performance.now()-caCopiedAt<1500?'COPIED':'COPY',c.x+c.w-c.h*.6,c.y+c.h/2+.5);
+    }
+    g.restore();
+  }
+}
+let caCopiedAt=0;
+// geometri chip CA dipakai bersama oleh gambar & hit-test
+function caChip(g,cw,chh){
+  const {dw,dy,rects}=dockLayout(cw,chh);
+  const z=1+.35*dockAmt;                                  // ikut zoom Dock
+  const top=Math.min(dy,...rects.map(r=>r.cy-r.iw/2));    // puncak ikon tertinggi: chip tak tertabrak
+  const h=16*z, fs=Math.round(9*z), copyable=!!CFG?.contract_address;
+  const ca=CFG?.contract_address||'Coming Soon';
+  g.save(); g.font=`bold ${fs}px monospace`;
+  const lab=g.measureText('CA ').width, tail=copyable?g.measureText(' COPY').width:0;
+  // selebar Dock; tanpa CA chip melebar secukupnya agar "Coming Soon" utuh
+  const w=Math.max(dw*z,copyable?0:h*1.2+lab+g.measureText(ca).width), x=(cw-w)/2, y=top-h-3, room=w-h*1.2-lab-tail;
+  let text=ca;
+  if(copyable&&g.measureText(text).width>room){           // potong tengah
+    let n=Math.floor(ca.length/2);
+    while(n>2&&g.measureText(ca.slice(0,n)+'…'+ca.slice(-n)).width>room)n--;
+    text=ca.slice(0,n)+'…'+ca.slice(-n);
+  }
+  g.restore();
+  return {x,y,w,h,fs,lab,text,ca,copyable};
+}
+// setiap dinding = monitor desktop extended dengan wallpaper ilustrasinya sendiri
+function desktopTexture(wWorld,hWorld,idx){
+  // resolusi 736 ≈ 512/0.7: elemen UI digambar dalam px tetap → tampak ±30% lebih kecil
+  const cw=736, chh=Math.max(128,Math.round(736*hWorld/wWorld));
+  const c=document.createElement('canvas'); c.width=cw; c.height=chh;
+  const g=c.getContext('2d');
+  drawScreen(g,cw,chh,idx,0);
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  if(idx===0) mainScreen={cnv:c,ctx:g,tex};
+  return tex;
+}
+
+let room=null;
+// logam berkarat untuk bezel: dasar perunggu, bercak karat oranye, goresan cat krem
+let rustTexCache=null;
+function rustTex(){
+  if(rustTexCache)return rustTexCache;
+  const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d'),R=Math.random;
+  g.fillStyle='#5a3a26';g.fillRect(0,0,512,512);
+  for(let i=0;i<220;i++){const x=R()*512,y=R()*512,r=6+R()*70,gr=g.createRadialGradient(x,y,0,x,y,r);
+    const t=R()<.6?'168,84,36':R()<.5?'110,58,30':'200,150,96';
+    gr.addColorStop(0,`rgba(${t},${.25+R()*.4})`);gr.addColorStop(1,`rgba(${t},0)`);g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2);}
+  for(let i=0;i<1400;i++){g.fillStyle=`rgba(${R()<.5?'60,30,16':'190,110,56'},${.3+R()*.5})`;g.fillRect(R()*512,R()*512,1+R()*2.5,1+R()*2.5);}
+  for(let i=0;i<120;i++){g.strokeStyle=`rgba(237,207,145,${.08+R()*.18})`;g.lineWidth=.6+R()*1.4;const x=R()*512,y=R()*512,a=R()*7,l=10+R()*60;
+    g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);g.stroke();}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  return rustTexCache=t;
+}
+// cat bengkel kusam (dop) yang gompel: serpihan cat terkelupas memperlihatkan karat & baja; bump ikut cekung
+let paintTexCache=null;
+function chippedPaint(){
+  if(paintTexCache)return paintTexCache;
+  const S=1024,R=Math.random,mk=()=>{const c=document.createElement('canvas');c.width=c.height=S;return [c,c.getContext('2d')];};
+  const [c,g]=mk(), [bc,b]=mk();
+  g.fillStyle='#6a5442';g.fillRect(0,0,S,S); b.fillStyle='#b0b0b0';b.fillRect(0,0,S,S);
+  for(let i=0;i<260;i++){const x=R()*S,y=R()*S,r=20+R()*160,gr=g.createRadialGradient(x,y,0,x,y,r); // kotor & pudar
+    const t=R()<.5?'40,30,22':'140,118,92';gr.addColorStop(0,`rgba(${t},${.08+R()*.14})`);gr.addColorStop(1,`rgba(${t},0)`);g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2);}
+  const chip=(x,y,r)=>{const n=7+(R()*6|0),pts=[];for(let k=0;k<n;k++){const a=k/n*6.283,rr=r*(.45+R()*.7);pts.push([x+Math.cos(a)*rr,y+Math.sin(a)*rr*(.6+R()*.6)]);}
+    const path=p=>{p.beginPath();pts.forEach(([px,py],k)=>k?p.lineTo(px,py):p.moveTo(px,py));p.closePath();};
+    path(g);g.fillStyle=R()<.75?`rgb(${120+R()*40|0},${58+R()*20|0},${28+R()*12|0})`:'#8f877a';g.fill();       // karat / baja telanjang
+    g.strokeStyle='rgba(225,205,170,.35)';g.lineWidth=1.5;g.stroke();                                          // tepi cat terangkat
+    path(b);b.fillStyle='#5a5a5a';b.fill();};
+  for(let i=0;i<180;i++)chip(R()*S,R()*S,3+Math.pow(R(),2.2)*38);
+  for(let i=0;i<2400;i++){g.fillStyle=`rgba(${R()<.5?'30,22,16':'170,150,120'},${.15+R()*.3})`;g.fillRect(R()*S,R()*S,1+R()*2,1+R()*2);}
+  const tex=(cv,srgb)=>{const t=new THREE.CanvasTexture(cv);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(.45,.45);return t;};
+  return paintTexCache={map:tex(c,true),bump:tex(bc,false)};
+}
+// kabel putus menggantung dari bingkai; ujung tembaga sesekali memercikkan listrik (dianimasikan di updateSparks)
+const sparks=[];
+let sparkTex=null;
+function buildBrokenCables(room,bx,by,FZ){
+  sparks.length=0;
+  if(!sparkTex){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+    gr.addColorStop(0,'#fff');gr.addColorStop(.25,'rgba(190,225,255,.9)');gr.addColorStop(1,'rgba(120,170,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);sparkTex=new THREE.CanvasTexture(c);}
+  const jacket=new THREE.MeshStandardMaterial({color:0x1a1411,roughness:.85}), copper=new THREE.MeshStandardMaterial({color:0xc87a3a,metalness:.9,roughness:.35});
+  // [titik-titik kabel] — dari dalam bingkai, menjuntai ke bukaan layar
+  const runs=[
+    [[-bx+.55,by,FZ-.02],[-bx+.6,by-.12,FZ+.04],[-bx+.72,by-.32,FZ+.07],[-bx+.7,by-.5,FZ+.09]],
+    [[bx-1.1,by,FZ-.02],[bx-1.05,by-.1,FZ+.05],[bx-.92,by-.2,FZ+.06],[bx-.95,by-.34,FZ+.08]],
+    [[bx,-by+.9,FZ-.02],[bx-.1,-by+.86,FZ+.05],[bx-.24,-by+.72,FZ+.07],[bx-.3,-by+.55,FZ+.09]],
+  ];
+  for(const pts of runs){
+    const curve=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));
+    const m=new THREE.Mesh(new THREE.TubeGeometry(curve,40,.014,8,false),jacket);m.castShadow=true;room.add(m);
+    const tip=curve.getPoint(1), dir=curve.getTangent(1);
+    for(let k=0;k<3;k++){ // serabut tembaga terburai di ujung
+      const w=new THREE.Mesh(new THREE.CylinderGeometry(.0025,.0025,.05,4),copper);
+      w.position.copy(tip).addScaledVector(dir,.02); w.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.clone().add(new THREE.Vector3((k-1)*.5,0,(k-1)*.3)).normalize());
+      room.add(w);}
+    const pos=tip.clone().addScaledVector(dir,.045);
+    const flash=new THREE.Sprite(new THREE.SpriteMaterial({map:sparkTex,color:0xbfe0ff,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0}));
+    flash.position.copy(pos);flash.scale.setScalar(.12);room.add(flash);
+    const N=22, geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(N*3),3));
+    const bits=new THREE.Points(geo,new THREE.PointsMaterial({map:sparkTex,color:0xffe0a0,size:.045,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0}));
+    room.add(bits);
+    const light=new THREE.PointLight(0x9cc8ff,0,1.2,2);light.position.copy(pos);room.add(light);
+    sparks.push({pos,flash,bits,light,vel:new Float32Array(N*3),next:1+Math.random()*3,life:0});
+  }
+}
+function updateSparks(dt){
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for(const s of sparks){
+    s.next-=dt;
+    if(s.next<=0&&s.life<=0){ // percikan baru: 1–3 dtk sekali, kadang beruntun
+      s.life=.3; s.next=(Math.random()<.3?.15:1.2+Math.random()*2.5)*(reduce?3:1);
+      const p=s.bits.geometry.attributes.position.array;
+      for(let i=0;i<p.length;i+=3){p[i]=s.pos.x;p[i+1]=s.pos.y;p[i+2]=s.pos.z;
+        s.vel[i]=(Math.random()-.5)*1.4;s.vel[i+1]=Math.random()*.9-.1;s.vel[i+2]=Math.random()*.8;}
+    }
+    if(s.life>0){
+      s.life-=dt; const k=Math.max(0,s.life/.3), flick=Math.random()<.5?1:.35;
+      s.flash.material.opacity=k*flick; s.flash.scale.setScalar(.2+.22*Math.random());
+      s.light.intensity=7*k*flick;
+      s.bits.material.opacity=Math.min(1,k*1.6);
+      const p=s.bits.geometry.attributes.position.array;
+      for(let i=0;i<p.length;i+=3){s.vel[i+1]-=4*dt;p[i]+=s.vel[i]*dt;p[i+1]+=s.vel[i+1]*dt;p[i+2]+=s.vel[i+2]*dt;}
+      s.bits.geometry.attributes.position.needsUpdate=true;
+    }else{s.flash.material.opacity=0;s.light.intensity=0;s.bits.material.opacity=0;}
+  }
+}
+// meja komputer menempel di dinding kiri: keyboard, CPU tower, kabel tebal menjalar masuk ke dinding
+// (seolah layar diagnostik di atasnya dijalankan dari meja ini)
+// dimodelkan dalam ukuran "manusia" lalu diskalakan ke maskot (tinggi .85): meja ≈ setengah tinggi robot
+const DESK={scale:.68,depth:.5*.68,top:.62};
+function buildDesk(room,L,zcWorld){
+  const wood=new THREE.MeshStandardMaterial({map:rustTex(),color:0xb08a66,metalness:.35,roughness:.7});
+  const steel=new THREE.MeshStandardMaterial({color:0x8a8378,metalness:.85,roughness:.38});
+  const dark=new THREE.MeshStandardMaterial({color:0x221a15,metalness:.4,roughness:.55});
+  const cable=new THREE.MeshStandardMaterial({color:0x15110e,roughness:.6});
+  const glowMat=new THREE.MeshBasicMaterial({color:0x6dff7a,toneMapped:false});
+  // koordinat lokal: x0/y0 = kaki dinding kiri, zc = tengah meja; grup diposisikan & diskalakan di akhir
+  const g=new THREE.Group(), x0=0, y0=0, zc=0, len=Math.min(1.7,L*.62/DESK.scale), D=.5, Y=DESK.top;
+  const box=(w,h,d,mat,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;g.add(m);return m;};
+  box(D,.045,len,wood,x0+D/2,y0+Y,zc);                                  // daun meja
+  for(const sz of [-1,1]){ box(.04,Y,.04,steel,x0+D-.04,y0+Y/2,zc+sz*(len/2-.05)); // kaki depan
+                           box(.03,.03,len-.1,steel,x0+D-.04,y0+.12,zc); }       // palang
+  box(D-.06,.03,.03,steel,x0+D/2,y0+.12,zc-len/2+.05); box(D-.06,.03,.03,steel,x0+D/2,y0+.12,zc+len/2-.05);
+  // keyboard + layar status kecil
+  const kb=box(.17,.025,.5,dark,x0+D*.62,y0+Y+.035,zc);
+  for(let r=0;r<4;r++)for(let c=0;c<12;c++) box(.026,.012,.032,steel,x0+D*.62-.06+r*.04,y0+Y+.052,zc-.2+c*.037);
+  const mini=box(.03,.14,.22,dark,x0+.1,y0+Y+.1,zc+.42); mini.rotation.z=-.25;
+  box(.005,.1,.18,glowMat,x0+.116,y0+Y+.1,zc+.42).rotation.z=-.25;
+  // CPU tower di bawah meja dengan LED
+  box(.32,.42,.2,dark,x0+.2,y0+.21,zc-len/2+.22);
+  box(.004,.02,.02,glowMat,x0+.362,y0+.36,zc-len/2+.16);
+  box(.004,.015,.12,new THREE.MeshBasicMaterial({color:0xe0a368,toneMapped:false}),x0+.362,y0+.3,zc-len/2+.22);
+  // kabel: dari tower & keyboard, melengkung, masuk ke dinding di bawah layar
+  const tube=pts=>{const c=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));
+    const m=new THREE.Mesh(new THREE.TubeGeometry(c,48,.012,8,false),cable);m.castShadow=true;g.add(m);};
+  const tz=zc-len/2+.22;
+  tube([[x0+.2,y0+.42,tz],[x0+.16,y0+.55,tz+.05],[x0+.08,y0+Y+.25,tz+.12],[x0+.002,y0+Y+.55,tz+.2]]);
+  tube([[x0+.25,y0+.42,tz+.05],[x0+.22,y0+.5,tz+.25],[x0+.12,y0+Y+.1,tz+.45],[x0+.002,y0+Y+.5,zc+.1]]);
+  tube([[x0+D*.62-.08,y0+Y+.035,zc+.1],[x0+.15,y0+Y+.07,zc+.2],[x0+.06,y0+Y+.3,zc+.25],[x0+.002,y0+Y+.6,zc+.32]]);
+  tube([[x0+.1,y0+Y+.05,zc+.42],[x0+.05,y0+Y+.3,zc+.5],[x0+.002,y0+Y+.7,zc+.55]]);
+  // soket logam tempat kabel masuk dinding
+  for(const [y,z] of [[.55,tz+.2],[.5,zc+.1],[.6,zc+.32],[.7,zc+.55]]){
+    const s=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.02,14),steel);
+    s.rotation.z=Math.PI/2;s.position.set(x0+.006,y0+Y+y,z);g.add(s);}
+  g.scale.setScalar(DESK.scale); g.position.set(-W/2,-H/2,zcWorld);
+  room.add(g);
+}
+const wallMeshes=[]; // urutan: 0 ujung, 1 lantai, 2 plafon, 3 kiri, 4 kanan
+function buildRoom(){
+  if(room){
+    const keep=new Set([rustTexCache,paintTexCache?.map,paintTexCache?.bump,sparkTex]); // tekstur dipakai ulang antar rebuild
+    room.traverse(o=>{o.geometry?.dispose?.(); if(!keep.has(o.material?.map))o.material?.map?.dispose?.(); o.material?.dispose?.();});
+    scene.remove(room);
+  }
+  room=new THREE.Group();
+  wallMeshes.length=0;
+  const wall=(w,h,rx,ry,pos,idx)=>{
+    const tex=desktopTexture(w,h,idx);
+    const m=new THREE.Mesh(
+      new THREE.PlaneGeometry(w,h),
+      new THREE.MeshStandardMaterial({map:tex,roughness:.85,metalness:0,
+        emissive:0xffffff,emissiveMap:tex,emissiveIntensity:.45})); // monitor menyala
+    m.rotation.x=rx; m.rotation.y=ry; m.position.set(...pos);
+    m.receiveShadow=true;
+    m.userData={w,h};
+    room.add(m); wallMeshes.push(m);
+    // tiap layar memancarkan cahaya sewarna wallpapernya ke dalam ruangan
+    const n=new THREE.Vector3(0,0,1).applyEuler(new THREE.Euler(rx,ry,0));
+    const lp=new THREE.PointLight(wpGlow[idx]||0xffc890,3,0,2);
+    lp.position.copy(new THREE.Vector3(...pos)).addScaledVector(n,.55);
+    room.add(lp);
+  };
+  // tabung neon di rusuk ruangan + bingkai dinding ujung
+  const tube=(dims,pos,color)=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(...dims),
+      new THREE.MeshBasicMaterial({color,toneMapped:false}));
+    m.position.set(...pos); room.add(m);
+  };
+  // Dinding berakhir di belakang bezel, tanpa menonjol keluar bingkai.
+  const L=DEPTH, zc=-DEPTH/2;
+  wall(W,H,0,0,[0,0,-DEPTH],0);         // belakang (ujung) = layar utama
+  wall(W,L,-Math.PI/2,0,[0,-H/2,zc],1); // lantai
+  wall(W,L, Math.PI/2,0,[0, H/2,zc],2); // plafon
+  wall(L,H,0, Math.PI/2,[-W/2,0,zc],3); // kiri
+  wall(L,H,0,-Math.PI/2,[ W/2,0,zc],4); // kanan
+  // garis bezel tipis di tiap sambungan antar monitor
+  const SEAM=0x4a3226, T=.006, o=T/2;
+  tube([T,T,L],[-W/2+o, H/2-o,zc],SEAM);
+  tube([T,T,L],[ W/2-o, H/2-o,zc],SEAM);
+  tube([T,T,L],[-W/2+o,-H/2+o,zc],SEAM);
+  tube([T,T,L],[ W/2-o,-H/2+o,zc],SEAM);
+  tube([W,T,T],[0, H/2-o,-DEPTH+o],SEAM);
+  tube([W,T,T],[0,-H/2+o,-DEPTH+o],SEAM);
+  tube([T,H,T],[-W/2+o,0,-DEPTH+o],SEAM);
+  tube([T,H,T],[ W/2-o,0,-DEPTH+o],SEAM);
+  // Bezel WebGL: ring berlubang, sudut luar & dalam membulat, ketebalan nyata dan tepi miring.
+  const rounded=(p,x,y,r)=>{ // persegi panjang membulat; ExtrudeGeometry sendiri membetulkan arah lubang
+    const P=Math.PI;
+    p.moveTo(-x+r,-y); p.lineTo(x-r,-y); p.absarc(x-r,-y+r,r,-P/2,0);
+    p.lineTo(x,y-r); p.absarc(x-r,y-r,r,0,P/2);
+    p.lineTo(-x+r,y); p.absarc(-x+r,y-r,r,P/2,P);
+    p.lineTo(-x,-y+r); p.absarc(-x+r,-y+r,r,P,P*1.5);
+    return p;
+  };
+  const bx=W/2+.14, by=H/2+.14;
+  const bezelShape=rounded(new THREE.Shape(),bx,by,.22);
+  bezelShape.holes.push(rounded(new THREE.Path(),W/2,H/2,.12));
+  const bezel=new THREE.Mesh(
+    new THREE.ExtrudeGeometry(bezelShape,{depth:.18,steps:1,bevelEnabled:true,
+      bevelThickness:.025,bevelSize:.025,bevelSegments:3,curveSegments:10}),
+    new THREE.MeshStandardMaterial({color:0xffffff,metalness:.05,roughness:.96})); // cat dop, bukan logam mengilap
+  bezel.position.z=-.18;
+  bezel.castShadow=true; bezel.receiveShadow=true;
+  room.add(bezel);
+  // tekstur cat gompel bezel (UV ExtrudeGeometry = koordinat dunia)
+  const paint=chippedPaint();
+  bezel.material.map=paint.map; bezel.material.bumpMap=paint.bump; bezel.material.bumpScale=1.6;
+  buildBrokenCables(room,bx,by,.025);
+  buildDesk(room,L,zc);
+  placeFloaters();
+  for(const w of windows){
+    w.scale.setScalar((w.userData.big?1.35:1)*Math.min(1,W/4)); // layar sempit → jendela ikut mengecil
+    placeOnWall(w,w.userData.wallIdx,w.userData.fx,w.userData.fy);
+  }
+  l1.position.set(-.25*W,1,-.3*DEPTH);
+  l2.position.set(.3*W,-.8,-.8*DEPTH);
+  scene.add(room);
+}
+
+// ---------- isi ruangan ----------
+scene.add(new THREE.AmbientLight(0x6b4a34,.6));
+const l1=new THREE.PointLight(0xffe2c4,13,0,1.8); scene.add(l1); // key hangat, pembuat bayangan
+l1.castShadow=true; l1.shadow.mapSize.set(1024,1024);
+const l2=new THREE.PointLight(0xffb070,6,0,1.8); scene.add(l2); // fill hangat
+// cahaya dari arah penonton: objek yang mendekat ke layar (maskot!) ikut tersorot
+const viewLight=new THREE.PointLight(0xfff3dd,9,0,2); scene.add(viewLight);
+
+// ---------- teks 3D "DROID" mengambang ----------
+const objects=[];
+function placeFloaters(){
+  for(const o of objects){
+    o.position.set(o.userData.xf*W/2,o.userData.baseY,-o.userData.zf*DEPTH);
+    if(o.userData.fitW) o.scale.setScalar(Math.min(1,W/(o.userData.fitW+.5)));
+  }
+}
+// font Super Bouncer (dafont) dikonversi ke typeface.json; huruf dipisah agar bisa memantul sendiri-sendiri
+function makeText(font){
+  const grp=new THREE.Group(), letters=[], SZ=.46;
+  let x=0;
+  [...'DROID'].forEach((ch,i)=>{
+    if(ch===' '){ x+=SZ*.55; return; }   // spasi: majukan kursor, tanpa mesh
+    const geo=new TextGeometry(ch,{font,size:SZ,depth:.16,curveSegments:8,
+      bevelEnabled:true,bevelThickness:.02,bevelSize:.012,bevelSegments:3});
+    geo.computeBoundingBox();
+    const bw=geo.boundingBox.max.x-geo.boundingBox.min.x;
+    // pelat logam Droid: krem cat & baja karat bergantian per huruf
+    const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial(i%2
+      ? {color:0xedcf91,roughness:.38,metalness:.55,emissive:0x6c4c3b,emissiveIntensity:.22}   // krem
+      : {color:0xb07a50,roughness:.32,metalness:.8,emissive:0x4a2410,emissiveIntensity:.25})); // baja karat
+    m.castShadow=true;
+    m.position.x=x; x+=bw+SZ*.14;
+    m.userData.phase=i*.5;
+    grp.add(m); letters.push(m);
+  });
+  letters.forEach(m=>m.position.x-=x/2); // pusatkan kata
+  grp.userData={xf:0,zf:.5,baseY:.55,phase:0,fitW:x,letters};
+  scene.add(grp); objects.push(grp);
+  placeFloaters();
+}
+const fontReady=new Promise((resolve,reject)=>{
+  const loaded=font=>{makeText(font);resolve();};
+  new FontLoader().load('assets/orbitron_black.typeface.json',loaded,undefined,
+    ()=>new FontLoader().load('./vendor/three/examples/fonts/helvetiker_bold.typeface.json',loaded,undefined,reject));
+});
+
+// ---------- maskot GLB: Droid ----------
+// Rig kaku robot (scripts/blender/rig-clanker.py): 16 tulang, tiap bagian mesh ikut 100% satu
+// tulang, klip "Idle" dan "Walk" (1 siklus = 2 langkah).
+let walker=null, walkerInner=null, walkerMinY=0, walkerScale=1, walkerMoving=false, walkerMixer=null;
+let walkIdle=null, walkCycle=null;
+let walkPhase=0, walkAmp=0;
+const walkerTarget=new THREE.Vector3(0,0,-1.2);
+let walkerFalling=false;
+let walkerHang=0;
+const fallVelocity=new THREE.Vector3();
+const fallSpin=new THREE.Vector3();   // kecepatan sudut jungkir (rad/s) di sumbu x/z model
+let fallT=0, walkBones=null;
+// Gerak panik ditumpuk di atas klip: rotasi di sumbu ruang-model (X kanan karakter, Y atas, Z ke penonton),
+// dikonversi ke ruang parent tiap tulang supaya pivot tetap di sendi.
+const _qa=new THREE.Quaternion(), _qb=new THREE.Quaternion(), _ax=new THREE.Vector3();
+function twist(bone,x,y,z,ang){
+  if(!bone||!ang)return;
+  walkerInner.getWorldQuaternion(_qa); bone.parent.getWorldQuaternion(_qb);
+  _ax.set(x,y,z).applyQuaternion(_qa).applyQuaternion(_qb.invert());
+  bone.quaternion.premultiply(_qa.setFromAxisAngle(_ax.normalize(),ang));
+}
+function panicPose(t,amt,hang){
+  if(!walkBones||amt<=0)return;
+  const B=walkBones, s=Math.sin, f=hang?7:16;  // tergantung: gemetar; jatuh: lengan kincir
+  twist(B.upperarmL,0,0,1,amt*(1.5+.45*s(t*f)));  twist(B.upperarmR,0,0,1,-amt*(1.5+.45*s(t*f+2.1)));
+  twist(B.upperarmL,1,0,0,amt*.7*s(t*f*.8));       twist(B.upperarmR,1,0,0,-amt*.7*s(t*f*.8+1));
+  twist(B.forearmL,0,0,1,amt*.5*s(t*f*1.3+.5));    twist(B.forearmR,0,0,1,-amt*.5*s(t*f*1.3+1.7));
+  if(!hang){ twist(B.thighL,1,0,0,amt*.65*s(t*11)); twist(B.thighR,1,0,0,-amt*.65*s(t*11));
+             twist(B.shinL,1,0,0,-amt*.6*(.5+.5*s(t*11+1))); twist(B.shinR,1,0,0,-amt*.6*(.5+.5*s(t*11+4))); }
+  twist(B.head,1,0,0,amt*(hang?.42:.15*s(t*6)));     // menunduk melihat jurang
+  twist(B.spine,1,0,0,amt*(hang?.12:-.2));
+}
+const draco=new DRACOLoader().setDecoderPath('./vendor/draco/');
+const modelReady=new Promise((resolve,reject)=>{
+new GLTFLoader().setDRACOLoader(draco).load('assets/clanker.glb?v=rig4',g=>{
+  const inner=g.scene;
+  inner.traverse(o=>{if(o.isMesh){o.castShadow=true; o.frustumCulled=false;}}); // skinned: bbox rest ≠ pose
+  const bb=new THREE.Box3().setFromObject(inner);
+  walkerScale=.85/(bb.max.y-bb.min.y); // tinggi maskot ±0.85 unit di ruangan setinggi 3
+  walkerMinY=bb.min.y;
+  const grp=new THREE.Group();
+  inner.scale.setScalar(walkerScale);
+  grp.add(inner);
+  scene.add(grp);
+  walker=grp; walkerInner=inner;
+  walkBones={}; // nama tulang Blender "upperarm.L" → GLTFLoader membuang titik → "upperarmL"
+  for(const n of ['upperarmL','upperarmR','forearmL','forearmR','thighL','thighR','shinL','shinR','head','spine'])
+    walkBones[n]=inner.getObjectByName(n);
+  walkerMixer=new THREE.AnimationMixer(inner);
+  const clip=name=>walkerMixer.clipAction(THREE.AnimationClip.findByName(g.animations,name));
+  walkIdle=clip('Idle').play();
+  walkCycle=clip('Walk').play(); walkCycle.timeScale=0; // waktu Walk disetir walkPhase
+  walkCycle.setEffectiveWeight(0);
+  walker.position.set(0,-H/2-walkerMinY*walkerScale,-DEPTH*.45);
+  walkerTarget.copy(walker.position);
+  resolve();
+},undefined,reject);
+});
+const floorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),H/2); // y = -H/2
+const portalPlane=new THREE.Plane(new THREE.Vector3(0,0,1),0);
+const portalPt=new THREE.Vector3();
+// mode maskot: true = mengejar kursor, false = berdiri di kiri deretan ikon Dock
+let walkerFollow=true;
+function parkWalker(){
+  if(!mainScreen) return;
+  const cw=mainScreen.cnv.width;
+  const {dx}=dockGeom(cw,mainScreen.cnv.height);
+  const wallW=wallMeshes[0]?.userData?.w||W;      // dinding utama sejajar sumbu x
+  const worldX=(dx/cw-.5)*wallW;                  // tepi kiri Dock → x dunia
+  walkerTarget.set(THREE.MathUtils.clamp(worldX-.5,-W/2+.45,W/2-.45),0,-DEPTH+.95);
+}
+function updateWalker(dt,t){
+  if(!walker)return;
+  // diam <-> jalan: bobot klip mengikuti walkAmp, fase Walk ikut walkPhase agar sinkron dengan bob
+  walkIdle.setEffectiveWeight(1-walkAmp);
+  walkCycle.setEffectiveWeight(walkAmp);
+  walkCycle.time=(walkPhase/(Math.PI*2))%1*walkCycle.getClip().duration;
+  walkerMixer.update(dt);
+  if(walkerFalling){
+    if(walkerHang>0){
+      walkerHang=Math.max(0,walkerHang-dt);
+      const surprise=THREE.MathUtils.clamp((.85-walkerHang)/.35,0,1);
+      const yaw=Math.atan2(camera.position.x-walker.position.x,camera.position.z-walker.position.z);
+      const turn=yaw-walker.rotation.y;
+      walker.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*8);
+      walkerInner.rotation.x=0; // tatap penonton dulu sebelum jatuh
+      walkerInner.rotation.z=Math.sin((1.2-walkerHang)*38)*.035*surprise;
+      panicPose(1.2-walkerHang,surprise,true);
+      if(walkerHang===0){ // lepas: terguling ke depan melewati tepi, tanpa lompat & tanpa putaran acak
+        fallVelocity.set(0,0,.35);
+        fallSpin.set(1.4,0,0); fallT=0;
+      }
+      return; // posisi membeku di udara sebelum gravitasi mulai bekerja
+    }
+    fallT+=dt;
+    fallVelocity.y-=9.8*dt;
+    fallVelocity.multiplyScalar(1-.12*dt);           // hambatan udara tipis
+    walker.position.addScaledVector(fallVelocity,dt);
+    // condong ke depan sampai ±60° lalu tertahan: terlihat jatuh, bukan telentang menempel kaca depan
+    walkerInner.rotation.x=Math.min(1.05,walkerInner.rotation.x+fallSpin.x*dt);
+    panicPose(fallT,Math.min(1,fallT*4),false);
+    if(walker.position.y<-H/2-6){
+      walkerFalling=false; fallVelocity.set(0,0,0); fallSpin.set(0,0,0);
+      walker.position.set(0,-H/2-walkerMinY*walkerScale,-DEPTH*.45);
+      walkerTarget.copy(walker.position);
+      walkerInner.rotation.set(0,0,0);
+    }
+    return;
+  }
+  if(!walkerFollow||dockHoverPx!=null) parkWalker();
+  // Dinding samping/belakang tetap solid; sisi depan terbuka untuk keluar dan jatuh.
+  const MX=W/2-.45, MZF=-DEPTH+.4, MZN=walkerFollow?.85:-.4;
+  walkerTarget.x=THREE.MathUtils.clamp(walkerTarget.x,-MX+DESK.depth,MX); // jangan tembus meja kiri
+  walkerTarget.z=THREE.MathUtils.clamp(walkerTarget.z,MZF,MZN);
+  const dx=walkerTarget.x-walker.position.x, dz=walkerTarget.z-walker.position.z;
+  const dist=Math.hypot(dx,dz);
+  walkerMoving=dist>.06;
+  if(walkerMoving){
+    const step=Math.min(dist,dt*1.5);
+    walker.position.x+=dx/dist*step;
+    walker.position.z+=dz/dist*step;
+    walkPhase+=dt*10; // irama langkah mengikuti waktu tempuh
+  }
+  if(walkerMoving||dockHoverPx!=null){
+    const lookX=dockHoverPx!=null ? (dockHoverPx/mainScreen.cnv.width-.5)*W-walker.position.x : dx;
+    const lookZ=dockHoverPx!=null ? -DEPTH-walker.position.z : dz;
+    const yaw=Math.atan2(lookX,lookZ);
+    let d=yaw-walker.rotation.y;
+    d=Math.atan2(Math.sin(d),Math.cos(d)); // lewat jalur putar terpendek
+    walker.rotation.y+=d*Math.min(1,dt*8);
+  }
+  walker.position.x=THREE.MathUtils.clamp(walker.position.x,-MX+DESK.depth,MX);
+  walker.position.z=THREE.MathUtils.clamp(walker.position.z,MZF,MZN);
+  // transisi halus diam <-> jalan
+  walkAmp+=((walkerMoving?1:0)-walkAmp)*Math.min(1,dt*8);
+  // menempel di lantai + pantulan badan seirama langkah (dua pijakan per siklus)
+  const bob=Math.abs(Math.sin(walkPhase))*.045*walkAmp+(1-walkAmp)*Math.sin(t*1.6)*.008;
+  walker.position.y=-H/2-walkerMinY*walkerScale+bob;
+  walkerInner.rotation.z=Math.sin(walkPhase)*.06*walkAmp;  // pindah berat kiri-kanan
+  walkerInner.rotation.x=.07*walkAmp;                      // condong ke depan saat jalan
+  if(walker.position.z>.2){
+    walkerFalling=true; walkerHang=1.2; walkerMoving=false; walkAmp=0;
+    fallVelocity.set(0,0,.25);
+    walkerInner.rotation.set(0,0,0);
+  }
+}
+
+
+// ---------- OS 3D: jendela interaktif di dalam ruangan ----------
+const windows=[];
+// title bar macOS dark: bar gelap + traffic light merah/kuning/hijau di kiri, judul di tengah
+function chrome(ctx,w,h,title){
+  ctx.fillStyle='#1e1e20';ctx.fillRect(0,0,w,h);
+  const g=ctx.createLinearGradient(0,0,0,28);
+  g.addColorStop(0,'#39393d');g.addColorStop(1,'#2a2a2c');
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,28);
+  ctx.strokeStyle='#000';ctx.beginPath();ctx.moveTo(0,27.5);ctx.lineTo(w,27.5);ctx.stroke();
+  const dot=(x,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,14,6,0,7);ctx.fill();
+    ctx.strokeStyle='#00000045';ctx.lineWidth=1;ctx.stroke();};
+  dot(16,'#ff5f57');dot(36,'#febc2e');dot(56,'#28c840'); // close · minimize · zoom
+  ctx.fillStyle='#c9c9cc';ctx.font='bold 12px -apple-system,Helvetica,sans-serif';
+  ctx.textAlign='center';ctx.fillText(title,w/2,18);ctx.textAlign='left';
+}
+function makeWindow(o){
+  const cnv=document.createElement('canvas');cnv.width=o.cw;cnv.height=o.ch;
+  const ctx=cnv.getContext('2d');
+  const tex=new THREE.CanvasTexture(cnv);tex.colorSpace=THREE.SRGBColorSpace;
+  const hWorld=o.wWorld*o.ch/o.cw;
+  const screen=new THREE.Mesh(new THREE.PlaneGeometry(o.wWorld,hWorld),
+    new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
+  screen.castShadow=true;
+  // Tanpa bingkai: dulu ada mesh berwarna accent (#66707e) sedikit lebih besar di
+  // belakang layar sebagai border abu-abu. Dihapus - jendela kini bertepi bersih.
+  // Cahaya accent tetap ada supaya jendela masih menerangi ruangan.
+  const glow=new THREE.PointLight(o.accent,5,0,2);glow.position.z=.45;
+  const g=new THREE.Group();g.add(screen,glow);
+  g.userData={...o,cnv,ctx,tex,hitMesh:screen,hw:o.wWorld/2,hh:hWorld/2};
+  g.userData.win=g;
+  screen.userData.win=g;
+  g.visible=!o.hidden;
+  windows.push(g);scene.add(g);
+}
+// tempelkan aplikasi ke salah satu monitor (dinding), dijepit agar tidak keluar layar
+function placeOnWall(win,wallIdx,fx,fy){
+  const wm=wallMeshes[wallIdx], u=win.userData, ww=wm.userData.w, wh=wm.userData.h;
+  wm.updateMatrixWorld(true);
+  // margin: bagian depan dinding samping tertutup bezel (tebal .18 + sudut membulat), jadi jendela dijaga
+  // .3 dari tepi; jendela yang terlalu besar diperkecil agar tidak pernah tampil terpotong bingkai
+  const MX=wallIdx>=3?.3:.15, MY=.18;
+  const fit=Math.min(1,(ww/2-MX)/u.hw/win.scale.x,(wh/2-MY)/u.hh/win.scale.y);
+  if(fit<1) win.scale.multiplyScalar(fit);
+  const hw=u.hw*win.scale.x, hh=u.hh*win.scale.y;
+  const lx=THREE.MathUtils.clamp(fx*ww/2,-ww/2+hw+MX,ww/2-hw-MX);
+  const ly=THREE.MathUtils.clamp(fy*wh/2,-wh/2+hh+MY,wh/2-hh-MY);
+  const n=new THREE.Vector3(0,0,1).applyQuaternion(wm.quaternion);
+  win.position.copy(wm.localToWorld(new THREE.Vector3(lx,ly,0))).addScaledVector(n,.04);
+  win.quaternion.copy(wm.quaternion);
+  u.wallIdx=wallIdx; u.fx=lx/(ww/2); u.fy=ly/(wh/2);
+}
+// Internet Explorer bertab: X, Telegram, DexScreener - tab, menu, dan tombol titlebar berfungsi
+const BTABS=[
+  {n:'X / DROID',url:''},
+  {n:'DROID Community',url:''},
+  {n:'DexScreener',url:''}];
+const xHandle=()=>CFG.twitter_url?'@'+new URL(CFG.twitter_url).pathname.split('/')[1]:'@clanker';
+const BMENUS=['Safari','File','Edit','View','History','Help'];
+const BITEMS=['DROID','Reload','Moon it','Close'];
+function drawTabX(ctx,w,y0,h,t){ // profil X gelap dengan banner
+  ctx.fillStyle='#000';ctx.fillRect(0,y0,w,h-y0);
+  // banner profil: potongan wallpaper utama
+  if(wpImgs[0]){ctx.save();ctx.beginPath();ctx.rect(0,y0,w,58);ctx.clip();
+    ctx.drawImage(wpImgs[0],0,y0-40,w,140);ctx.restore();}
+  else{ctx.fillStyle='#6c4c3b';ctx.fillRect(0,y0,w,58);}
+  if(logoImg){ctx.save();ctx.beginPath();ctx.arc(38,y0+62,22,0,7);ctx.clip();
+    ctx.drawImage(logoImg,16,y0+40,44,44);ctx.restore();
+    ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.beginPath();ctx.arc(38,y0+62,22,0,7);ctx.stroke();}
+  ctx.fillStyle='#e7e9ea';ctx.font='bold 15px Tahoma,sans-serif';ctx.fillText('DROID',70,y0+72);
+  ctx.fillStyle='#71767b';ctx.font='11px Tahoma,sans-serif';
+  ctx.fillText(xHandle()+' · 42K followers',70,y0+87);
+  const posts=[['gm clanker fam','42K likes'],['1 DROID = 1 DROID','69K likes'],['we hold. clanker never sells.','420K likes']];
+  posts.forEach((p,i)=>{
+    const y=y0+100+i*58;
+    ctx.fillStyle='#16181c';ctx.beginPath();ctx.roundRect(10,y,w-20,50,8);ctx.fill();
+    ctx.fillStyle='#e7e9ea';ctx.font='13px Tahoma,sans-serif';ctx.fillText(p[0],20,y+22);
+    ctx.fillStyle='#71767b';ctx.font='10px Tahoma,sans-serif';
+    ctx.fillText(p[1]+'   12K reposts   4.2K replies',20,y+40);
+  });
+}
+function drawTabXCom(ctx,w,y0,h,t){ // halaman X Community dengan banner
+  ctx.fillStyle='#000';ctx.fillRect(0,y0,w,h-y0);
+  if(wpImgs[4]){ctx.save();ctx.beginPath();ctx.rect(0,y0,w,58);ctx.clip();
+    ctx.drawImage(wpImgs[4],0,y0-80,w,w*1.05);ctx.restore();}
+  else{ctx.fillStyle='#6c4c3b';ctx.fillRect(0,y0,w,58);}
+  if(logoImg){ctx.save();ctx.beginPath();ctx.arc(38,y0+62,22,0,7);ctx.clip();
+    ctx.drawImage(logoImg,16,y0+40,44,44);ctx.restore();
+    ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.beginPath();ctx.arc(38,y0+62,22,0,7);ctx.stroke();}
+  ctx.fillStyle='#e7e9ea';ctx.font='bold 15px Tahoma,sans-serif';ctx.fillText('DROID Community',70,y0+72);
+  ctx.fillStyle='#71767b';ctx.font='11px Tahoma,sans-serif';ctx.fillText('42,069 members',70,y0+87);
+  const posts=[['Community rules: HODL DROID.','pinned'],
+               ['clanker fam, we ride at dawn','2.1K likes'],
+               ['new meme drop in gallery','969 likes']];
+  posts.forEach((p,i)=>{
+    const y=y0+100+i*58;
+    ctx.fillStyle='#16181c';ctx.beginPath();ctx.roundRect(10,y,w-20,50,8);ctx.fill();
+    ctx.fillStyle='#e7e9ea';ctx.font='13px Tahoma,sans-serif';ctx.fillText(p[0],20,y+22);
+    ctx.fillStyle='#71767b';ctx.font='10px Tahoma,sans-serif';ctx.fillText(p[1],20,y+40);
+  });
+}
+// data pasar nyata: statistik dari API publik DexScreener, candle OHLCV dari GeckoTerminal.
+// Keduanya gratis dan CORS terbuka, tanpa scraping. Fallback: chart simulasi.
+let DEX=null, OHLCV=null;
+const fmt=n=>{n=+n;if(!isFinite(n))return '?';
+  return n>=1e9?'$'+(n/1e9).toFixed(1)+'B':n>=1e6?'$'+(n/1e6).toFixed(1)+'M'
+       :n>=1e3?'$'+(n/1e3).toFixed(1)+'K':'$'+n.toFixed(2);};
+async function loadDex(){
+  if(!CFG?.contract_address)return;
+  try{
+    const r=await fetch('https://api.dexscreener.com/latest/dex/tokens/'+CFG.contract_address);
+    DEX=((await r.json()).pairs||[])[0]||null;
+  }catch(e){console.warn('dexscreener gagal',e);}
+  try{
+    if(DEX?.pairAddress){
+      // Token bisa di chain mana saja; slug GeckoTerminal beda dengan chainId DexScreener.
+      const GT={ethereum:'eth',bsc:'bsc',polygon:'polygon_pos',arbitrum:'arbitrum',
+                base:'base',avalanche:'avax',optimism:'optimism'};
+      const cid=DEX.chainId||CFG.chain||'';
+      const net=CFG.chain||GT[cid]||cid;
+      const r=await fetch(`https://api.geckoterminal.com/api/v2/networks/${net}/pools/${DEX.pairAddress}/ohlcv/minute?aggregate=5&limit=26`);
+      const list=(await r.json())?.data?.attributes?.ohlcv_list;
+      OHLCV=Array.isArray(list)&&list.length?list.slice().reverse():null; // urutkan lama → baru
+    }
+  }catch(e){console.warn('geckoterminal gagal',e);}
+}
+function drawTabDex(ctx,w,y0,h,t){ // chart DexScreener (live bila tersedia)
+  ctx.fillStyle='#0d1117';ctx.fillRect(0,y0,w,h-y0);
+  const pair=CFG.pair_label;  
+  ctx.fillStyle='#e6edf3';ctx.font='bold 14px Tahoma,sans-serif';ctx.fillText(pair,12,y0+20);
+  const price=DEX?(+DEX.priceUsd).toFixed(8):(0.00042069*(1+.04*Math.sin(t*2))).toFixed(8);
+  const chg=DEX?+(DEX.priceChange?.h24??0):420.69, up24=chg>=0;
+  ctx.fillStyle=up24?'#3fb950':'#f85149';ctx.font='bold 13px monospace';ctx.fillText('$'+price,200,y0+20);
+  ctx.font='bold 11px Tahoma,sans-serif';
+  ctx.fillText((up24?'▲ +':'▼ ')+chg.toFixed(2)+'%',310,y0+20);
+  ctx.fillStyle='#30363d';ctx.font='bold 26px Tahoma,sans-serif';ctx.globalAlpha=.35;
+  ctx.fillText('DEXSCREENER',w/2-90,y0+(h-y0)/2);ctx.globalAlpha=1;
+  const cy0=y0+34, ch2=h-y0-84, N=26, cw2=(w-24)/N;
+  if(OHLCV){ // candle nyata [ts,o,h,l,c,vol], diskalakan ke area chart
+    let lo=Infinity,hi=-Infinity,vmax=0;
+    for(const c of OHLCV){lo=Math.min(lo,c[3]);hi=Math.max(hi,c[2]);vmax=Math.max(vmax,c[5]);}
+    const Y=p=>cy0+ch2*(1-(p-lo)/Math.max(hi-lo,1e-12));
+    OHLCV.forEach((c,i)=>{
+      const [,o,hh,ll,cl,vol]=c, up=cl>=o, x=12+i*cw2;
+      ctx.strokeStyle=ctx.fillStyle=up?'#3fb950':'#f85149';
+      ctx.beginPath();ctx.moveTo(x+cw2/2,Y(hh));ctx.lineTo(x+cw2/2,Y(ll));ctx.stroke();
+      const yo=Y(Math.max(o,cl));
+      ctx.fillRect(x+1,yo,cw2-3,Math.max(2,Y(Math.min(o,cl))-yo));
+      ctx.globalAlpha=.5;ctx.fillRect(x+1,h-42,cw2-3,-(4+20*(vol/Math.max(vmax,1))));ctx.globalAlpha=1;
+    });
+  }else{ // fallback simulasi sebelum data live termuat
+    const P=i=>140+52*Math.sin(i*.5)+22*Math.sin(i*1.7)+9*Math.sin(i*3.7)-i*3.2;
+    for(let i=0;i<N;i++){
+      let o=P(i), c=P(i+1);
+      if(i===N-1)c+=8*Math.sin(t*3);
+      const up=c>o, x=12+i*cw2;
+      ctx.strokeStyle=ctx.fillStyle=up?'#3fb950':'#f85149';
+      ctx.beginPath();ctx.moveTo(x+cw2/2,cy0+Math.min(o,c)-10);ctx.lineTo(x+cw2/2,cy0+Math.max(o,c)+10);ctx.stroke();
+      ctx.fillRect(x+1,cy0+Math.min(o,c),cw2-3,Math.max(2,Math.abs(c-o)));
+      ctx.globalAlpha=.5;ctx.fillRect(x+1,h-42,cw2-3,-(6+18*Math.abs(Math.sin(i*2.3))));ctx.globalAlpha=1;
+    }
+  }
+  ctx.fillStyle='#7d8590';ctx.font='10px monospace';
+  ctx.fillText(OHLCV?'5m candles · live':'5m candles · loading live data',12,h-14);
+  ctx.fillStyle='#3fb950';
+  ctx.fillText(DEX?('MC '+fmt(DEX.fdv)+'   LIQ '+fmt(DEX.liquidity?.usd)+'   VOL '+fmt(DEX.volume?.h24))
+                  :'MC $42.0M   LIQ $6.9M   VOL $12.3M',150,h-14);
+}
+makeWindow({title:'iexplore',accent:'#66707e',wWorld:1.9,cw:512,ch:420,
+  wallIdx:4,fx:0,fy:.15,state:{tab:2,menu:null},
+  draw(ctx,w,h,t,s){
+    chrome(ctx,w,h,'DROID - Safari');
+    // bilah menu
+    ctx.fillStyle='#28282b';ctx.fillRect(0,28,w,16);
+    ctx.font='11px -apple-system,Helvetica,sans-serif';
+    BMENUS.forEach((m,i)=>{
+      if(s.menu===i){ctx.fillStyle='#d4884a';ctx.beginPath();ctx.roundRect(8+i*44,29,42,15,4);ctx.fill();ctx.fillStyle='#fff';}
+      else ctx.fillStyle='#bbb';
+      ctx.fillText(m,14+i*44,40);
+    });
+    // strip tab gaya Safari
+    ctx.fillStyle='#1f1f22';ctx.fillRect(0,44,w,22);
+    BTABS.forEach((tb,i)=>{
+      ctx.fillStyle=s.tab===i?'#3a3a3f':'#28282b';
+      ctx.beginPath();ctx.roundRect(6+i*122,46,118,18,6);ctx.fill();
+      ctx.strokeStyle='#000';ctx.stroke();
+      ctx.fillStyle=s.tab===i?'#fff':'#888';ctx.font='11px -apple-system,Helvetica,sans-serif';
+      ctx.fillText(tb.n,14+i*122,59);
+    });
+    // bilah alamat: field rounded gelap ala Safari
+    ctx.fillStyle='#28282b';ctx.fillRect(0,66,w,22);
+    ctx.fillStyle='#1c1c1e';ctx.beginPath();ctx.roundRect(8,69,w-16,16,8);ctx.fill();
+    ctx.strokeStyle='#00000080';ctx.beginPath();ctx.roundRect(8.5,69.5,w-17,15,8);ctx.stroke();
+    ctx.fillStyle='#aaa';ctx.font='11px -apple-system,Helvetica,sans-serif';
+    ctx.fillText('🔒 '+BTABS[s.tab].url,16,81);
+    // isi tab
+    const y0=88;
+    if(s.tab===0)drawTabX(ctx,w,y0,h,t);
+    else if(s.tab===1)drawTabXCom(ctx,w,y0,h,t);
+    else drawTabDex(ctx,w,y0,h,t);
+    // dropdown menu digambar terakhir agar di atas konten
+    if(s.menu!=null){
+      const mx=8+s.menu*44;
+      ctx.fillStyle='#2c2c30f2';ctx.beginPath();ctx.roundRect(mx,44,110,BITEMS.length*18+8,8);ctx.fill();
+      ctx.strokeStyle='#ffffff2e';ctx.beginPath();ctx.roundRect(mx+.5,44.5,110,BITEMS.length*18+8,8);ctx.stroke();
+      ctx.fillStyle='#eee';ctx.font='11px -apple-system,Helvetica,sans-serif';
+      BITEMS.forEach((it,i)=>ctx.fillText(it,mx+10,58+i*18));
+    }
+  },
+  onClick(px,py){
+    const s=this.state;
+    if(s.menu!=null){ // menu terbuka: pilih item / tutup
+      const mx=8+s.menu*44;
+      if(px>=mx&&px<=mx+110&&py>=44&&py<=44+BITEMS.length*18+8){
+        if(((py-46)/18|0)===3)this.win.visible=false; // item "Close"
+      }
+      s.menu=null; return;
+    }
+    if(py>=28&&py<44){const i=(px-8)/44|0; if(i>=0&&i<BMENUS.length)s.menu=i; return;}
+    if(py>=44&&py<66){const i=(px-6)/122|0; if(i>=0&&i<BTABS.length)s.tab=i; return;}
+    // klik bilah alamat / konten membuka link nyata (hanya bila dari config.js)
+    if(py>=66&&BTABS[s.tab].real)window.open(BTABS[s.tab].url,'_blank','noopener,noreferrer');
+  }});
+// jendela galeri meme - dibuka dari ikon folder "gallery" di desktop
+// Galeri ilustrasi Droid (scripts/build-gallery.mjs): thumbnail dimuat saat boot, versi 1400 px saat diklik.
+// Grid 3×3 per halaman; tombol ◀ ▶ di bilah bawah.
+const GAL_V='?v=2', GAL_COLS=3, GAL_ROWS=3, GAL_PER=GAL_COLS*GAL_ROWS;
+const galImgs=[], galIds=[];
+const galleryReady=fetch('assets/gallery/list.json'+GAL_V).then(r=>{if(!r.ok)throw Error('Gallery list '+r.status);return r.json();})
+  .then(ids=>{galIds.push(...ids);return Promise.all(ids.map(n=>loadImg(`assets/gallery/t${n}.jpg${GAL_V}`)));})
+  .then(ims=>{if(ims.some(im=>!im))throw Error('Gallery image failed');ims.forEach((im,i)=>galImgs[i]=im);});
+const galFull=new Map(); // id → Promise<Image>
+const galGeom=(w,h)=>({cw2:(w-20-10*(GAL_COLS-1))/GAL_COLS, ch2:(h-78-10*(GAL_ROWS-1))/GAL_ROWS, pages:Math.max(1,Math.ceil(galImgs.length/GAL_PER))});
+makeWindow({title:'gallery',accent:'#66707e',wWorld:1.7,cw:512,ch:500,
+  wallIdx:0,fx:.45,fy:-.1,hidden:true,state:{page:0},
+  draw(ctx,w,h,t,s){
+    chrome(ctx,w,h,'gallery - DROID art');
+    ctx.fillStyle='#232326';ctx.fillRect(0,28,w,h-28);
+    const {cw2,ch2,pages}=galGeom(w,h); s.page=Math.min(s.page,pages-1);
+    for(let k=0;k<GAL_PER;k++){
+      const im=galImgs[s.page*GAL_PER+k]; if(!im)continue;
+      const x=10+(k%GAL_COLS)*(cw2+10), y=38+((k/GAL_COLS)|0)*(ch2+10);
+      const sc=Math.max(cw2/im.width,ch2/im.height);
+      ctx.save();ctx.beginPath();ctx.rect(x,y,cw2,ch2);ctx.clip();
+      ctx.drawImage(im,x+(cw2-im.width*sc)/2,y+(ch2-im.height*sc)/2,im.width*sc,im.height*sc);
+      ctx.restore();
+      ctx.strokeStyle='#48484d';ctx.strokeRect(x+.5,y+.5,cw2,ch2);
+    }
+    // bilah bawah: jumlah + navigasi halaman
+    ctx.fillStyle='#999';ctx.font='11px -apple-system,Helvetica,sans-serif';
+    ctx.fillText(galImgs.length+' objects. Click for the 3D lightbox',10,h-12);
+    ctx.textAlign='center';ctx.fillStyle='#ddd';ctx.font='bold 12px -apple-system,Helvetica,sans-serif';
+    ctx.fillText((s.page+1)+' / '+pages,w-60,h-12);
+    for(const [dx,ch,on] of [[-36,'◀',s.page>0],[36,'▶',s.page<pages-1]]){
+      ctx.fillStyle=on?'#3a3a3f':'#2a2a2c';ctx.beginPath();ctx.roundRect(w-60+dx-13,h-28,26,22,5);ctx.fill();
+      ctx.fillStyle=on?'#e0a368':'#555';ctx.fillText(ch,w-60+dx,h-12);
+    }
+    ctx.textAlign='left';
+  },
+  onClick(px,py){
+    const w=this.cnv.width,h=this.cnv.height,s=this.state,{cw2,ch2,pages}=galGeom(w,h);
+    if(py>h-30){ // tombol halaman
+      if(Math.abs(px-(w-96))<14&&s.page>0)s.page--;
+      else if(Math.abs(px-(w-24))<14&&s.page<pages-1)s.page++;
+      return;
+    }
+    const c=(px-10)/(cw2+10)|0, r=(py-38)/(ch2+10)|0, i=s.page*GAL_PER+r*GAL_COLS+c;
+    if(c<0||c>=GAL_COLS||r<0||r>=GAL_ROWS||!galImgs[i])return;
+    openLightbox(galImgs[i]);                       // tampil langsung dari thumbnail...
+    const id=galIds[i];
+    if(!galFull.has(id))galFull.set(id,loadImg(`assets/gallery/g${id}.jpg${GAL_V}`));
+    galFull.get(id).then(full=>{if(full&&lightbox.g.visible&&lightbox.cur===galImgs[i])openLightbox(full,galImgs[i]);}); // ...lalu diganti versi tajam
+  }});
+// lightbox 3D bergaya jendela XP, melayang dekat penonton (teks 3D berada di belakangnya);
+// klik di mana pun untuk menutup
+const lightbox=(()=>{
+  const c=document.createElement('canvas');c.width=1024;c.height=860;
+  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+  const plane=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.345),
+    new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
+  const glow=new THREE.PointLight(0xffffff,5,0,2);glow.position.z=.5;
+  const g=new THREE.Group();g.add(plane,glow);g.visible=false;scene.add(g);
+  return {g,c,tex,plane};
+})();
+function openLightbox(im,key=im){
+  lightbox.cur=key; // thumbnail yang sedang dibuka; versi tajam hanya menggantikan bila masih sama
+  const c=lightbox.c, g=c.getContext('2d');
+  c.width=1024;c.height=860; // reset canvas
+  g.save();g.scale(2,2);chrome(g,512,430,'meme viewer - DROID gallery');g.restore();
+  g.fillStyle='#1e1e20';g.fillRect(0,56,1024,804); // body gelap di bawah title bar
+  const ax=16,ay=68,aw=992,ah=776;
+  g.fillStyle='#111';g.fillRect(ax,ay,aw,ah);
+  g.strokeStyle='#48484d';g.strokeRect(ax+.5,ay+.5,aw-1,ah-1);
+  const sc=Math.min((aw-16)/im.width,(ah-16)/im.height);
+  g.drawImage(im,ax+(aw-im.width*sc)/2,ay+(ah-im.height*sc)/2,im.width*sc,im.height*sc);
+  lightbox.tex.needsUpdate=true;
+  // dekat ke penonton: teks DROID (z=-DEPTH*.5) jelas ada di belakang lightbox
+  lightbox.g.position.set(0,-.02,-Math.max(.8,DEPTH*.35));
+  lightbox.g.visible=true;
+}
+// CRT diagnostik: turntable Droid (atlas 6×4 dari scripts/blender/render-clanker-turntable.py),
+// diputar bolak-balik ±70° menghadap pemindai; fosfor hijau + label analisis
+const TURN={img:null,n:24,cols:6,fw:256,fh:320};
+loadImg('assets/clanker-turntable.webp?v=droid1').then(im=>TURN.img=im);
+const tint=document.createElement('canvas');tint.width=TURN.fw;tint.height=TURN.fh;
+const tctx=tint.getContext('2d');
+makeWindow({title:'diag',accent:'#3bd16a',wWorld:4,cw:560,ch:440,fps:24,   // diperkecil otomatis agar pas dinding
+  wallIdx:3,fx:0,fy:.24,state:{},          // satu layar besar di dinding kiri; meja komputer di bawahnya
+  draw(ctx,w,h,t){
+    chrome(ctx,w,h,'UNIT-07 - Diagnostic');
+    const y0=28, G='#6dff7a', D='#1f7a32';
+    ctx.fillStyle='#030b05';ctx.fillRect(0,y0,w,h-y0);
+    ctx.strokeStyle='#0e3a1a';ctx.lineWidth=1;
+    for(let x=10;x<w;x+=24){ctx.beginPath();ctx.moveTo(x+.5,y0);ctx.lineTo(x+.5,h);ctx.stroke();}
+    for(let y=y0+10;y<h;y+=24){ctx.beginPath();ctx.moveTo(0,y+.5);ctx.lineTo(w,y+.5);ctx.stroke();}
+    // panggung putar
+    const cx=w*.36, base=h-20;
+    ctx.strokeStyle=D;ctx.beginPath();ctx.ellipse(cx,base,70,12,0,0,7);ctx.stroke();
+    ctx.strokeStyle=G;ctx.beginPath();ctx.ellipse(cx,base,70,12,0,-1.2+t*2,-0.4+t*2);ctx.stroke();
+    const k=Math.floor(t*11)%(TURN.n*2-2), i=k<TURN.n?k:TURN.n*2-2-k, ang=-70+140*i/(TURN.n-1);
+    if(TURN.img){
+      tctx.globalCompositeOperation='copy';
+      tctx.drawImage(TURN.img,(i%TURN.cols)*TURN.fw,Math.floor(i/TURN.cols)*TURN.fh,TURN.fw,TURN.fh,0,0,TURN.fw,TURN.fh);
+      tctx.globalCompositeOperation='source-atop';tctx.fillStyle='rgba(60,255,110,.62)';tctx.fillRect(0,0,TURN.fw,TURN.fh);
+      const sh=h-y0-30, sw=sh*TURN.fw/TURN.fh;
+      ctx.globalAlpha=.95;ctx.drawImage(tint,cx-sw/2,base-sh,sw,sh);ctx.globalAlpha=1;
+      // garis pindai turun-naik melewati badan
+      const sy=y0+12+(Math.sin(t*1.4)*.5+.5)*(sh-10);
+      const gr=ctx.createLinearGradient(0,sy-14,0,sy+2);gr.addColorStop(0,'rgba(109,255,122,0)');gr.addColorStop(1,'rgba(109,255,122,.45)');
+      ctx.fillStyle=gr;ctx.fillRect(cx-sw/2,sy-14,sw,16);ctx.fillStyle=G;ctx.fillRect(cx-sw/2,sy,sw,1);
+      // penanda sendi
+      ctx.strokeStyle=G;ctx.lineWidth=1;ctx.font='9px Menlo,"Courier New",monospace';ctx.fillStyle=G;
+      [['HEAD',.16,.16],['NECK',.36,.33],['CORE',.5,.47],['HIP',.62,.65],['KNEE',.79,.8]].forEach(([n,fy,lx])=>{
+        const py=base-sh+fy*sh, px=cx+Math.sin(ang*Math.PI/180)*8;
+        ctx.strokeRect(px-3,py-3,6,6);ctx.beginPath();ctx.moveTo(px+4,py);ctx.lineTo(w*.62,py);ctx.stroke();
+        ctx.fillText(n,w*.63,py+3);});
+    }
+    // panel data
+    ctx.font='bold 11px Menlo,"Courier New",monospace';ctx.fillStyle=G;
+    ctx.fillText('SCAN // DROID',10,y0+16);
+    ctx.font='10px Menlo,"Courier New",monospace';
+    ctx.fillText('YAW '+(ang>=0?'+':'')+ang.toFixed(0).padStart(3,' ')+'°',10,y0+30);
+    const rows=[['SERVO',.92],['RUST',.63],['OIL',.41],['HOPE',.99]];
+    rows.forEach(([n,v],r)=>{const y=y0+52+r*20, f=v*(.94+.06*Math.sin(t*3+r));
+      ctx.fillStyle=G;ctx.fillText(n,w-118,y);ctx.strokeStyle=D;ctx.strokeRect(w-72.5,y-8.5,62,9);
+      ctx.fillStyle=n==='RUST'?'#c8e86a':G;ctx.fillRect(w-71,y-7,60*f,6);});
+    ctx.fillStyle=Math.floor(t*2)%2?G:D;ctx.fillText('STATUS: NOMINAL',w-118,y0+142);
+    // scanline + vignette
+    ctx.fillStyle='rgba(0,0,0,.22)';for(let y=y0;y<h;y+=3)ctx.fillRect(0,y,w,1);
+    const v=ctx.createRadialGradient(w/2,(h+y0)/2,40,w/2,(h+y0)/2,w*.7);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.55)');
+    ctx.fillStyle=v;ctx.fillRect(0,y0,w,h-y0);
+  }});
+buildRoom();
+// muat wallpaper + logo lalu bangun ulang ruangan dengan gambarnya
+const screensReady=Promise.all([...WP_SRC.map(loadImg),loadImg('assets/clanker-logo.png?v=droid1')]).then(ims=>{
+  if(ims.some(im=>!im))throw Error('Screen image failed');
+  logoImg=ims.pop();
+  ims.forEach((im,i)=>{wpImgs[i]=im; if(im)wpGlow[i]=avgColor(im);});
+  buildRoom();
+});
+const iconsReady=Promise.all([loadImg('assets/otc-icon.svg'),loadImg('assets/dexscreener.png'),loadImg('assets/stonk-mark.svg')]).then(ims=>{
+  if(ims.some(im=>!im))throw Error('Dock icon failed');
+  [otcImg,dexImg,stonkImg]=ims;
+});
+// logo platform & ikon sosial: tidak memblokir boot; yang gagal dimuat jatuh ke label/ikon gambar tangan
+Promise.all(Object.entries(BRAND_FILES).map(([k,f])=>loadImg('assets/brands/'+f+'?v=1').then(im=>{
+  if(im)brandImgs[k]=['x','tg','com'].includes(k)?tintWhite(im):im;})));
+for(const s of socials())if(s[2])loadExternalImg(s[2]).then(im=>{if(im)customImgs.set(s[2],im);});
+const sequenceReady=matchMedia('(prefers-reduced-motion: reduce)').matches?Promise.resolve():
+  Promise.all([0,1,2].map(i=>loadImg(`assets/parachute-sequence/page-${i}.webp?v=droid1`))).then(ims=>{
+    if(ims.every(Boolean))parachutePages.push(...ims);
+    else console.warn('Parachute sequence unavailable; using static wallpaper.');
+  });
+
+// ---------- proyeksi off-axis: layar sebagai jendela ----------
+// Frustum asimetris dari posisi kepala (hx,hy,hz) ke bingkai layar W×H di z=0.
+function updateProjection(hx,hy,hz){
+  const s=NEAR/hz;
+  // Sisakan ruang untuk bezel; rasio proyeksi tetap mengikuti viewport.
+  const viewH=Math.max(H+.4,(W+.4)/aspect())*1.22, viewW=viewH*aspect();
+  camera.projectionMatrix.makePerspective(
+    s*(-viewW/2-hx), s*(viewW/2-hx), s*(viewH/2-hy), s*(-viewH/2-hy), NEAR, FAR);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  camera.position.set(hx,hy,hz);
+}
+
+// ---------- mode pandang ----------
+// 'lock'  : dinding ujung terkunci - kamera di dalam ruangan, selalu menatap pusat dinding belakang
+// 'window': layar sebagai jendela fisik (off-axis) - seluruh ruangan bergeser terhadap bingkai layar
+let viewMode='window';
+function applyView(){
+  if(viewMode==='window'){ updateProjection(head.x,head.y,head.z); return; }
+  const Rmin=Math.max(.8,DEPTH-2.5); // ruangan bisa dangkal via slider - jaga R tetap positif
+  const R=THREE.MathUtils.clamp(
+    THREE.MathUtils.mapLinear(head.z,2.2,9,Rmin,DEPTH+.3),Rmin,DEPTH+.3);
+  const yawMax=Math.asin(Math.min(.99,.8*(W/2)/R)), pitchMax=Math.asin(Math.min(.99,.8*(H/2)/R));
+  const yaw  =THREE.MathUtils.clamp(head.x*.06,-yawMax,yawMax);
+  const pitch=THREE.MathUtils.clamp(head.y*.06,-pitchMax,pitchMax);
+  camera.position.set(
+    R*Math.sin(yaw)*Math.cos(pitch),
+    R*Math.sin(pitch),
+    -DEPTH+R*Math.cos(yaw)*Math.cos(pitch));
+  camera.lookAt(0,0,-DEPTH);
+  camera.fov=50; camera.aspect=innerWidth/innerHeight; camera.near=NEAR; camera.far=FAR;
+  camera.updateProjectionMatrix();
+}
+function toggleViewMode(){
+  viewMode=viewMode==='lock'?'window':'lock';
+  camera.rotation.set(0,0,0); // mode window butuh kamera lurus ke depan
+  flash(viewMode==='lock'?'back wall locked':'window mode');
+}
+
+// ---------- posisi kepala virtual ----------
+// Head tracking sengaja DIHAPUS, bukan sekadar disembunyikan: user meme coin curiga pada
+// situs yang minta izin perangkat, jadi kodenya pun tidak boleh tersisa untuk dicari di
+// DevTools. Riwayat git menyimpan versi lamanya kalau suatu saat mau dihidupkan lagi.
+const hud=document.getElementById('hud');
+// Tidak ada lagi dialog pemilihan: mouse parallax langsung aktif saat halaman dibuka.
+let mode='mouse';
+const PARALLAX_LIMIT=.7; // 70% of the original camera travel
+const head={x:0,y:0,z:4.5}, target={x:0,y:0,z:4.5};
+
+// paritas arah per-sumbu: tekan X / Y saat jalan untuk membalik arah parallax
+let DIRX=1, DIRY=1;
+
+// HUD = balon notifikasi gaya XP: muncul sesaat lalu memudar
+function hint(html,ms=1800){
+  return; // HUD tips removed (2026-11-28)
+  hud.innerHTML='<div class="hud-t">DROID</div>'+html; hud.style.opacity='1';
+  clearTimeout(hint.t); hint.t=setTimeout(()=>hud.style.opacity='0',ms);
+}
+function flash(txt){hint(txt);}
+addEventListener('keydown',e=>{
+  if(!boot.hidden)return;
+  const k=e.key.toLowerCase();
+  if(k==='x'){DIRX*=-1;flash('horizontal direction flipped');}
+  if(k==='y'){DIRY*=-1;flash('vertical direction flipped');}
+  if(k==='m')toggleViewMode();
+  if(k==='[')setDepth(depthScale-.05);
+  if(k===']')setDepth(depthScale+.05);
+  if(k==='1'){mode='mouse';flash('mouse parallax mode');}
+  if(k==='f'){
+    walkerFollow=!walkerFollow;
+    if(!walkerFollow) parkWalker();
+    flash(walkerFollow?'DROID follows your cursor':'DROID parked beside the dock');
+  }
+});
+
+const TIPS='drag apps across displays · click player = play/pause · hover the dock to magnify<br>'
+  +'<b>F</b>: mascot follow / park · <b>X</b>/<b>Y</b>: flip direction · '
+  +'<b>M</b>: view mode · <b>[</b>/<b>]</b>: room depth';
+
+// Hint singkat sekali di awal - pengganti jendela Help yang sudah dihapus.
+// Startup hints appear after the boot screen closes.
+document.getElementById('fx').onclick=e=>{e.stopPropagation();DIRX*=-1;flash('horizontal direction flipped');};
+document.getElementById('fy').onclick=e=>{e.stopPropagation();DIRY*=-1;flash('vertical direction flipped');};
+document.getElementById('fm').onclick=e=>{e.stopPropagation();toggleViewMode();};
+function setDepth(v){ // slider tersembunyi; kini dikendalikan tombol [ dan ]
+  depthScale=THREE.MathUtils.clamp(v,+depthSlider.min,+depthSlider.max);
+  depthSlider.value=depthScale;
+  DEPTH=W*depthScale;
+  buildRoom();
+  flash('room depth: '+depthScale.toFixed(2)+'× width'+(depthScale===1?' (cube)':''));
+}
+depthSlider.oninput=()=>setDepth(+depthSlider.value);
+// ---------- interaksi jendela: seret untuk pindah, scroll untuk kedalaman ----------
+let drag=null, downPos=null;
+const raycaster=new THREE.Raycaster(), ndcV=new THREE.Vector2(), floorPt=new THREE.Vector3();
+function pick(e){
+  ndcV.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
+  raycaster.setFromCamera(ndcV,camera);
+  return raycaster.intersectObjects(windows.filter(w=>w.visible).map(w=>w.userData.hitMesh))[0]||null;
+}
+addEventListener('pointerdown',e=>{
+  if(!boot.hidden)return;
+  if(e.target.tagName==='BUTTON'||e.target.tagName==='INPUT')return;
+  if(lightbox.g.visible){lightbox.g.visible=false;return;} // klik di mana pun menutup lightbox
+  const h=pick(e);
+  if(h){
+    const u=h.object.userData.win.userData;
+    drag={win:h.object.userData.win,moved:false,
+          px:h.uv.x*u.cnv.width,py:(1-h.uv.y)*u.cnv.height};
+    renderer.domElement.style.cursor='grabbing';
+  } else {
+    downPos={x:e.clientX,y:e.clientY};
+  }
+});
+addEventListener('pointermove',e=>{
+  if(!boot.hidden)return;
+  if(!drag)return;
+  drag.moved=true;
+  ndcV.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
+  raycaster.setFromCamera(ndcV,camera);
+  const hit=raycaster.intersectObjects(wallMeshes)[0];
+  if(!hit)return;
+  // aplikasi mengikuti monitor yang ditunjuk kursor - lintas dinding = pindah layar extended
+  const wm=hit.object, local=wm.worldToLocal(hit.point.clone());
+  placeOnWall(drag.win,wallMeshes.indexOf(wm),local.x/(wm.userData.w/2),local.y/(wm.userData.h/2));
+});
+// Dock di layar utama: klik ikon = buka aplikasi ('app:') atau link nyata ('url:')
+function wallIconClick(e){
+  ndcV.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
+  raycaster.setFromCamera(ndcV,camera);
+  const hit=raycaster.intersectObject(wallMeshes[0])[0];
+  if(!hit||!hit.uv||!mainScreen)return;
+  const px=hit.uv.x*mainScreen.cnv.width, py=(1-hit.uv.y)*mainScreen.cnv.height;
+  const c=caChip(mainScreen.ctx,mainScreen.cnv.width,mainScreen.cnv.height);
+  if(px>=c.x&&px<=c.x+c.w&&py>=c.y&&py<=c.y+c.h){        // klik chip CA → salin
+    if(CFG?.contract_address)navigator.clipboard?.writeText(c.ca).then(()=>{caCopiedAt=performance.now();flash('CA copied');},()=>flash('Copy failed'));
+    return;
+  }
+  const {dh,dy,rects}=dockLayout(mainScreen.cnv.width,mainScreen.cnv.height);
+  const r=rects.find(r=>px>=r.x0&&px<=r.x1&&py>=r.cy-r.iw/2&&py<=dy+dh);  if(!r)return;
+  const act=r.it[1];
+  if(act.startsWith('url:'))window.open(act.slice(4),'_blank','noopener,noreferrer'); // tujuan tak menerima asal kunjungan
+  else if(act.startsWith('empty:'))flash(act.slice(6));                              // belum diisi admin: tidak membuka apa pun
+  else{
+    const name=act.slice(4);
+    const win=windows.find(w=>w.userData.title===name);
+    if(!win)return;
+    win.visible=true;
+  }
+}
+addEventListener('pointerup',e=>{
+  if(!boot.hidden)return;
+  if(drag&&!drag.moved){
+    const u=drag.win.userData;
+    if(drag.py<28){ // traffic light macOS: merah tutup, kuning sembunyikan, hijau besarkan
+      if(drag.px<=26) drag.win.visible=false;
+      else if(drag.px<=46) drag.win.visible=false;
+      else if(drag.px<=66){
+        u.big=!u.big;
+        drag.win.scale.setScalar((u.big?1.35:1)*Math.min(1,W/4));
+        placeOnWall(drag.win,u.wallIdx,u.fx,u.fy);
+      }
+    } else { u.onClick?.call(u,drag.px,drag.py); u.dirty=true; }
+  } else if(!drag&&downPos&&Math.hypot(e.clientX-downPos.x,e.clientY-downPos.y)<6){
+    wallIconClick(e);
+  }
+  drag=null; downPos=null; renderer.domElement.style.cursor='';
+});
+
+
+addEventListener('pointermove',e=>{
+  if(!boot.hidden)return;
+  // maskot mengejar titik lantai yang ditunjuk kursor - berlaku di semua mode
+  if(!drag){
+    ndcV.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
+    raycaster.setFromCamera(ndcV,camera);
+    if(walkerFollow&&!walkerFalling){
+      const portalHit=raycaster.ray.intersectPlane(portalPlane,portalPt);
+      if(viewMode==='window'&&portalHit&&(Math.abs(portalPt.x)>W/2||Math.abs(portalPt.y)>H/2)){
+        // Kursor di margin: karakter menuju bibir depan, bukan menembus dinding samping.
+        walkerTarget.set(THREE.MathUtils.clamp(portalPt.x,-W/2+.45,W/2-.45),0,.85);
+      }else if(raycaster.ray.intersectPlane(floorPlane,floorPt)){
+        walkerTarget.set(floorPt.x,0,Math.min(-.4,floorPt.z));
+      }
+    }
+    // hover Dock → magnifikasi; pita diperlebar ke atas karena ikon tumbuh keluar Dock
+    dockHoverPx=null;
+    if(mainScreen&&wallMeshes[0]){
+      const hd=raycaster.intersectObject(wallMeshes[0])[0];
+      if(hd&&hd.uv){
+        const cw=mainScreen.cnv.width, chh=mainScreen.cnv.height;
+        const hx=hd.uv.x*cw, hy=(1-hd.uv.y)*chh;
+        const {S,dw,dh,dx,dy}=dockGeom(cw,chh);
+        if(hy>=dy-S*(DOCK_MAG-1)-30&&hy<=dy+dh&&hx>=dx-S&&hx<=dx+dw+S) dockHoverPx=hx; // termasuk chip CA
+      }
+    }
+  }
+  if(mode!=='mouse'||drag) return; // saat menyeret jendela, kamera diam
+  // mode mouse sengaja BERLAWANAN arah dengan mode kamera (permintaan user):
+  // kursor ke kanan → kepala virtual ke kiri, ruangan bergeser sebaliknya
+  target.x=-DIRX*THREE.MathUtils.clamp(e.clientX/innerWidth-0.5,-.5,.5)*1.8*W*PARALLAX_LIMIT;
+  target.y=-DIRY*THREE.MathUtils.clamp(0.5-e.clientY/innerHeight,-.5,.5)*1.8*H*PARALLAX_LIMIT;
+});
+let lastIW=innerWidth, lastIH=innerHeight;
+function checkResize(){ // via loop, bukan event: juga menangkap tab yang baru ditampilkan
+  if(innerWidth===lastIW&&innerHeight===lastIH) return;
+  lastIW=innerWidth; lastIH=innerHeight;
+  renderer.setSize(innerWidth,innerHeight);
+  W=H*Math.max(2,aspect()); DEPTH=W*depthScale;
+  buildRoom();
+}
+
+// ---------- loop ----------
+// rem adaptif: gerakan kecil (getaran/noise) diredam kuat, gerakan besar tetap responsif
+function smoothStep(dt){
+  const d=Math.hypot(target.x-head.x,target.y-head.y,target.z-head.z);
+  const k=1-Math.exp(-dt*THREE.MathUtils.clamp(d*3,.7,12));
+  head.x+=(target.x-head.x)*k;
+  head.y+=(target.y-head.y)*k;
+  head.z+=(target.z-head.z)*k;
+}
+const clock=new THREE.Clock();
+// di balik preloader Droid situs ini tidak terlihat: jangan render (dua scene WebGL bersamaan = 30 fps di HP);
+// loop tetap terjadwal dan lanjut begitu preloader menandai clankerEntered
+let mainDrawnAt=-1;
+const heldByPreloader=()=>{try{const p=window.parent;return p!==window&&p.clankerPreloader&&!p.clankerEntered;}catch(e){return false;}};
+function animate(){
+  requestAnimationFrame(animate);
+  if(heldByPreloader()){clock.getDelta();return;}
+  checkResize();
+  const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+
+
+  smoothStep(dt);
+  applyView();
+
+  for(const o of objects){ // teks DROID: melayang + menoleh, tiap huruf memantul bergantian
+    o.rotation.y=Math.sin(t*.55+o.userData.phase)*.5;
+    o.position.y=o.userData.baseY+Math.sin(t*.8+o.userData.phase)*.12;
+    if(o.userData.letters)for(const L of o.userData.letters)
+      L.position.y=Math.abs(Math.sin(t*2.4+L.userData.phase))*.1;
+  }
+  // Dock: haluskan posisi kursor & intensitas agar membesar/mengecil tidak menyentak
+  if(dockHoverPx!=null){
+    if(dockAmt<.001) dockPxSmooth=dockHoverPx;      // lompat ke posisi saat baru masuk
+    dockPxSmooth+=(dockHoverPx-dockPxSmooth)*Math.min(1,dt*18);
+  }
+  dockAmt+=((dockHoverPx!=null?1:0)-dockAmt)*Math.min(1,dt*10);
+  updateWalker(dt,t);
+  updateSparks(dt);
+  viewLight.position.set(head.x*.35,head.y*.35+.15,.85); // ikut posisi kepala/kursor penonton
+  if(lightbox.g.visible){
+    lightbox.g.position.y=.05+Math.sin(t*.9)*.05;
+    lightbox.g.lookAt(camera.position); // bingkai selalu menghadap penonton
+  }
+  // upload tekstur kanvas mahal: jendela digambar ulang 10 fps (atau segera bila u.dirty, mis. setelah klik)
+  for(const win of windows){
+    if(!win.visible)continue;
+    const u=win.userData;
+    u.update?.(dt);
+    if(!u.dirty&&t-(u.drawnAt??-1)<1/(u.fps||10))continue;
+    u.dirty=false; u.drawnAt=t;
+    u.draw(u.ctx,u.cnv.width,u.cnv.height,t,u.state);
+    u.tex.needsUpdate=true;
+  }
+  // layar utama: penuh saat intro parachute / dock di-hover atau memudar; selain itu 4 fps (jam, chip CA)
+  const mainLive=(parachuteStart!==null&&parachutePages.length)||dockHoverPx!=null||dockAmt>.001;
+  if(mainScreen&&(mainLive||t-mainDrawnAt>=.25)){
+    mainDrawnAt=t;
+    drawScreen(mainScreen.ctx,mainScreen.cnv.width,mainScreen.cnv.height,0,t);
+    mainScreen.tex.needsUpdate=true;
+  }
+  renderer.render(scene,camera);
+}
+hud.textContent='ready';
+animate();
+let bootLoaded=0;
+Promise.all([
+  [Promise.all([screensReady,sequenceReady]),'Five displays ready'],[modelReady,'3D character ready'],
+  [fontReady,'3D lettering ready'],[galleryReady,'Gallery ready'],[iconsReady,'Dock ready']
+].map(([ready,label])=>ready.then(()=>{
+  if(!document.getElementById('boot-retry').hidden)return;
+  document.getElementById('boot-progress').value=++bootLoaded;
+  document.getElementById('boot-status').textContent=label;
+}))).then(async()=>{
+  document.getElementById('boot-status').textContent='Starting desktop...';
+  await renderer.compileAsync(scene,camera);
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,1200-(performance.now()-bootStarted))));
+  renderer.render(scene,camera);
+  document.getElementById('boot-progress').value=6;
+  clearTimeout(window.bootTimer);
+  boot.hidden=true;
+  // Di dalam preloader Droid, intro baru diputar saat preloader memanggil startIntro().
+  window.startIntro=()=>{
+    if(parachuteStart!==null)return;
+    parachuteStart=clock.elapsedTime;
+    hint('<b>mouse parallax</b>. Move your cursor to look around<br>'+TIPS,5000);
+  };
+  const pre=window.parent!==window&&window.parent.clankerPreloader&&!window.parent.clankerEntered;
+  if(pre)window.parent.postMessage('main:ready',location.origin);
+  else window.startIntro();
+}).catch(error=>{console.error('Boot failed',error);clearTimeout(window.bootTimer);window.failBoot();});
+
+</script>
+</body>
+</html>

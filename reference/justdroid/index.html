@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Droid</title>
+<meta name="description" content="Just Droid">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" sizes="32x32" href="/main/assets/clanker-favicon-32.png?v=2">
+<link rel="icon" type="image/png" sizes="64x64" href="/main/assets/clanker-favicon.png?v=2">
+<link rel="apple-touch-icon" href="/main/assets/clanker-apple-touch-icon.png?v=2">
+<link rel="canonical" href="https://justdroid.fun/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://justdroid.fun/">
+<meta property="og:site_name" content="DROID">
+<meta property="og:title" content="DROID">
+<meta property="og:description" content="Just Droid">
+<meta property="og:image" content="https://justdroid.fun/main/assets/clanker-og.jpg?v=3">
+<meta property="og:image:secure_url" content="https://justdroid.fun/main/assets/clanker-og.jpg?v=3">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Five DROID robots unpacking a cardboard box in a workshop.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DROID">
+<meta name="twitter:description" content="Just Droid">
+<meta name="twitter:image" content="https://justdroid.fun/main/assets/clanker-og.jpg?v=3">
+<meta name="twitter:image:alt" content="Five DROID robots unpacking a cardboard box in a workshop.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=DotGothic16&family=Montserrat:wght@700&family=Russo+One&family=Silkscreen&display=swap">
+<style>
+/* Preloader: console 3D (canvas) di atas situs utama (iframe). Satu tampilan gelap: dinding gurun malam. */
+:root{--bg:#000;--amber:#e0a368;--rail:#3a2519;color-scheme:dark}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+#main{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:var(--bg)}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;user-select:none;-webkit-user-select:none;z-index:1;transition:opacity .4s linear}
+#gl.out{opacity:0;pointer-events:none}
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);transition:opacity .9s ease;z-index:2;pointer-events:none}
+#boot i{display:block;width:112px;height:3px;background:var(--rail);overflow:hidden}
+#boot i::after{content:"";display:block;height:100%;width:38%;background:var(--amber);animation:ld 1.1s infinite ease-in-out}
+#boot.done{opacity:0}
+@keyframes ld{from{transform:translateX(-100%)}to{transform:translateX(270%)}}
+@media (prefers-reduced-motion:reduce){#boot i::after{animation:none;width:100%}}
+</style>
+<script>window.clankerPreloader = true; // main/ menahan intro-nya sampai preloader memanggil startIntro()</script>
+</head>
+<body>
+<iframe id="main" src="main/index.html" title="Droid" tabindex="-1" inert aria-hidden="true"></iframe>
+<canvas id="gl" tabindex="0" aria-label="Droid. The console screen loads the site. Press Enter, Z or Start, or tap the console screen to enter. Shift or Select toggles sound."></canvas>
+<div id="boot" aria-hidden="true"><i></i></div>
+
+<script src="vendor/three/three.min.js"></script>
+<script src="vendor/three/CopyShader.js"></script>
+<script src="vendor/three/LuminosityHighPassShader.js"></script>
+<script src="vendor/three/BokehShader.js"></script>
+<script src="vendor/three/Pass.js"></script>
+<script src="vendor/three/MaskPass.js"></script>
+<script src="vendor/three/EffectComposer.js"></script>
+<script src="vendor/three/RenderPass.js"></script>
+<script src="vendor/three/ShaderPass.js"></script>
+<script src="vendor/three/UnrealBloomPass.js"></script>
+<script src="vendor/three/BokehPass.js"></script>
+<script src="vendor/three/RoomEnvironment.js"></script>
+<script src="vendor/three/RoundedBoxGeometry.js"></script>
+<script src="vendor/three/GLTFLoader.js"></script>
+<script src="vendor/three/DRACOLoader.js"></script>
+<script>
+(() => {
+'use strict';
+const T = THREE, PI = Math.PI;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
+const col = h => new THREE.Color(h).convertSRGBToLinear();
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COARSE = matchMedia('(pointer: coarse)').matches;
+const SMALL = Math.min(innerWidth, innerHeight) < 640;
+const LOW = COARSE || SMALL;
+/* Poster space (1200x1500 reference) → world units. 600px = 1 unit, device centre at (600,820). */
+const wx = x => (x - 600) / 600, wy = y => (820 - y) / 600;
+
+/* Palet karakter Droid (sampel ilustrasi assets/images/) */
+const PAL = { sand: '#edcf91', sun: '#e0a368', rust: '#a87d54', rustDark: '#6c4c3b', bronze: '#36211b', sky: '#4468b1' };
+
+function mk(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+let ANISO = 4;
+function ctex(c, srgb = true) { const t = new T.CanvasTexture(c); if (srgb) t.encoding = T.sRGBEncoding; t.anisotropy = ANISO; return t; }
+
+/* ───────────── fonts ───────────── */
+async function loadFonts() {
+  const list = [['900 40px "Russo One"', 'DROID'], ['40px "Archivo Black"', 'C'], ['20px "DotGothic16"', 'P'], ['8px "Silkscreen"', 'S'], ['700 20px "Montserrat"', 'D']];
+  const all = Promise.all(list.map(([f, s]) => document.fonts.load(f, s).catch(() => 0)));
+  await Promise.race([all, new Promise(r => setTimeout(r, 3500))]);
+}
+
+/* ───────────── renderer / scene ───────────── */
+const canvas = document.getElementById('gl');
+const iframe = document.getElementById('main');
+const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.outputEncoding = T.LinearEncoding;           // grading + sRGB done in final pass
+renderer.toneMapping = T.NoToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.setClearColor(0x000000, 1);
+ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+let PR = Math.min(devicePixelRatio || 1, LOW ? 1.75 : 2);
+
+const scene = new T.Scene();
+const camera = new T.PerspectiveCamera(30, 1, 0.05, 60);
+const pmrem = new T.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
+
+/* ───────────── procedural textures ───────────── */
+const WALL = { w: 9, h: 6, cy: 0.1 };
+/* bengkel robot di dinding: dua pegboard + pita hazard (perkakas 3D ada di buildWorkshop). Koordinat dunia. */
+const BOARDS = [[-2.45, -0.7, -0.72, 1.35], [0.72, -0.7, 2.45, 1.35]];
+function paintWorkshop(x, P, U) {
+  for (const [x0, y0, x1, y1] of BOARDS) {
+    const [X0, Y0] = P(x0, y1), [X1, Y1] = P(x1, y0), w = X1 - X0, h = Y1 - Y0;
+    x.fillStyle = 'rgba(20,10,6,.35)'; x.fillRect(X0 + U(.03), Y0 + U(.04), w, h);           // bayangan papan
+    const gr = x.createLinearGradient(X0, Y0, X1, Y1); gr.addColorStop(0, '#9a7650'); gr.addColorStop(1, '#7a5a3c');
+    x.fillStyle = gr; x.fillRect(X0, Y0, w, h);
+    x.strokeStyle = '#4a3020'; x.lineWidth = U(.03); x.strokeRect(X0, Y0, w, h);
+    for (let yy = Y0 + U(.05); yy < Y1 - U(.03); yy += U(.065)) for (let xx = X0 + U(.05); xx < X1 - U(.03); xx += U(.065)) {
+      x.fillStyle = 'rgba(30,16,8,.85)'; x.beginPath(); x.arc(xx, yy, U(.009), 0, PI * 2); x.fill();
+      x.fillStyle = 'rgba(255,230,190,.18)'; x.beginPath(); x.arc(xx, yy + U(.005), U(.009), 0, PI); x.fill();
+    }
+  }
+  // pita hazard di bawah plakat, cat aus
+  const [HX0, HY0] = P(-WALL.w / 2, -1.02), [HX1, HY1] = P(WALL.w / 2, -1.14);
+  x.save(); x.beginPath(); x.rect(HX0, HY0, HX1 - HX0, HY1 - HY0); x.clip();
+  x.fillStyle = 'rgba(36,22,14,.85)'; x.fillRect(HX0, HY0, HX1 - HX0, HY1 - HY0);
+  x.fillStyle = 'rgba(216,164,48,.85)';
+  for (let k = HX0 - U(.2); k < HX1; k += U(.16)) { x.beginPath(); x.moveTo(k, HY1); x.lineTo(k + U(.08), HY1); x.lineTo(k + U(.08) + (HY1 - HY0), HY0); x.lineTo(k + (HY1 - HY0), HY0); x.fill(); }
+  x.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 260; i++) { x.globalAlpha = rnd(.2, .7); x.beginPath(); x.arc(rnd(HX0, HX1), rnd(HY0, HY1), rnd(1, U(.02)), 0, PI * 2); x.fill(); }
+  x.restore();
+}
+function makeWall() {
+  const W = LOW ? 2048 : 3072, H = Math.round(W * WALL.h / WALL.w), s = W / WALL.w;
+  const P = (x, y) => [(x + WALL.w / 2) * s, (WALL.h / 2 - (y - WALL.cy)) * s];
+  const [c, x] = mk(W, H);
+  // beton pasir
+  x.fillStyle = '#c4ab8a'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 260; i++) {
+    const [cx, cy] = [rnd(W), rnd(H)], r = rnd(40, 420) * W / 3072;
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    const tone = Math.random() < .5 ? '120,90,66' : '232,214,182';
+    g.addColorStop(0, `rgba(${tone},${rnd(.08, .22)})`); g.addColorStop(1, `rgba(${tone},0)`);
+    x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  // lapisan overspray (diblur saat dikomposit)
+  const [gc, g] = mk(W, H);
+  const U = v => v * s;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const RUST2 = '#6c4c3b';
+  // overspray
+  const wash = (cx, cy, r, col, a) => { const [X, Y] = P(cx, cy); const gr = g.createRadialGradient(X, Y, 0, X, Y, U(r)); gr.addColorStop(0, col.replace('A', a)); gr.addColorStop(1, col.replace('A', 0)); g.fillStyle = gr; g.fillRect(X - U(r), Y - U(r), U(r) * 2, U(r) * 2); };
+  wash(-0.1, 1.6, 1.5, 'rgba(168,110,70,A)', .45);
+  wash(-1.2, 1.0, 0.9, 'rgba(224,150,90,A)', .4);
+  wash(1.2, 0.9, 0.9, 'rgba(150,95,60,A)', .3);
+  wash(0, -1.35, 1.7, 'rgba(54,33,27,A)', .55);
+  wash(-1.15, -0.95, 0.55, 'rgba(68,104,177,A)', .22);
+  wash(1.5, -0.3, 0.9, 'rgba(120,76,48,A)', .3); wash(0, 0.2, 0.9, 'rgba(240,215,170,A)', .35);
+  wash(-1.6, 0.35, 1.0, 'rgba(40,24,16,A)', .35); wash(1.6, 0.35, 1.0, 'rgba(40,24,16,A)', .35);   // noda oli di balik pegboard
+  // tetesan
+  g.lineWidth = U(0.012); g.strokeStyle = RUST2;
+  for (let i = 0; i < 40; i++) { const [X, Y] = P(rnd(-4, 4), rnd(-2, 2.5)); g.globalAlpha = rnd(.3, .7); g.beginPath(); g.moveTo(X, Y); g.lineTo(X + rnd(-2, 2), Y + U(rnd(.05, .3))); g.stroke(); }
+  g.globalAlpha = 1;
+  // compose: soft overspray halo + core
+  x.save(); x.globalCompositeOperation = 'multiply';
+  x.filter = `blur(${Math.round(U(0.07))}px)`; x.globalAlpha = .75; x.drawImage(gc, 0, 0);
+  x.filter = `blur(${Math.max(1, Math.round(U(0.02)))}px)`; x.globalAlpha = .8; x.drawImage(gc, 0, 0);
+  x.filter = 'none'; x.restore();
+  paintWorkshop(x, P, U);
+  // edge darkening / room falloff
+  const eg = x.createRadialGradient(W / 2, P(0, 0.4)[1], W * .08, W / 2, P(0, 0.4)[1], W * .62);
+  eg.addColorStop(0, 'rgba(40,22,14,0)'); eg.addColorStop(.6, 'rgba(40,22,14,.35)'); eg.addColorStop(1, 'rgba(22,12,8,.85)');
+  x.fillStyle = eg; x.fillRect(0, 0, W, H);
+  // scratches
+  for (let i = 0; i < 420; i++) {
+    const X = rnd(W), Y = rnd(H), L = rnd(30, 260) * W / 3072, a = rnd(-.5, .5);
+    x.strokeStyle = Math.random() < .6 ? `rgba(245,230,205,${rnd(.05, .18)})` : `rgba(50,30,20,${rnd(.05, .15)})`;
+    x.lineWidth = rnd(.6, 1.8); x.beginPath(); x.moveTo(X, Y); x.quadraticCurveTo(X + Math.cos(a) * L * .5 + rnd(-8, 8), Y + Math.sin(a) * L * .5 + rnd(-8, 8), X + Math.cos(a) * L, Y + Math.sin(a) * L); x.stroke();
+  }
+  // grain
+  const id = x.getImageData(0, 0, W, H), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 26; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  x.putImageData(id, 0, 0);
+  // bump (pori beton)
+  const BW = W >> 1, BH = H >> 1; const [bc, b] = mk(BW, BH);
+  b.fillStyle = '#808080'; b.fillRect(0, 0, BW, BH);
+  for (let i = 0; i < 900; i++) { const X = rnd(BW), Y = rnd(BH), r = rnd(4, 60); const gr = b.createRadialGradient(X, Y, 0, X, Y, r); const v = Math.random() < .5 ? 60 : 200; gr.addColorStop(0, `rgba(${v},${v},${v},.25)`); gr.addColorStop(1, `rgba(${v},${v},${v},0)`); b.fillStyle = gr; b.fillRect(X - r, Y - r, r * 2, r * 2); }
+  const bd = b.getImageData(0, 0, BW, BH), bdd = bd.data;
+  for (let i = 0; i < bdd.length; i += 4) { const n = (Math.random() - .5) * 90; bdd[i] += n; bdd[i + 1] += n; bdd[i + 2] += n; }
+  b.putImageData(bd, 0, 0);
+  return { map: ctex(c), bump: ctex(bc, false) };
+}
+
+function makePlasticMap() {
+  const [c, x] = mk(1024, 1024);
+  x.fillStyle = 'rgb(150,150,150)'; x.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 260; i++) { x.strokeStyle = `rgba(${Math.random() < .5 ? 210 : 90},${Math.random() < .5 ? 210 : 90},${Math.random() < .5 ? 210 : 90},${rnd(.08, .3)})`; x.lineWidth = rnd(.4, 1.6); const X = rnd(1024), Y = rnd(1024), a = rnd(PI * 2), L = rnd(10, 120); x.beginPath(); x.moveTo(X, Y); x.lineTo(X + Math.cos(a) * L, Y + Math.sin(a) * L); x.stroke(); }
+  const id = x.getImageData(0, 0, 1024, 1024), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 34; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  x.putImageData(id, 0, 0);
+  const t = ctex(c, false); t.wrapS = t.wrapT = T.RepeatWrapping; return t;
+}
+
+/* cat krem aus + karat, seperti badan Droid. UV ExtrudeGeometry = koordinat dunia, jadi tekstur di-repeat. */
+function makeWornPaint() {
+  const [c, x] = mk(1024, 1024);
+  x.fillStyle = PAL.sand; x.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 140; i++) {           // noda kotor
+    const X = rnd(1024), Y = rnd(1024), r = rnd(20, 160);
+    const gr = x.createRadialGradient(X, Y, 0, X, Y, r);
+    gr.addColorStop(0, `rgba(150,110,70,${rnd(.06, .18)})`); gr.addColorStop(1, 'rgba(150,110,70,0)');
+    x.fillStyle = gr; x.fillRect(X - r, Y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 900; i++) {           // bintik karat
+    const X = rnd(1024), Y = rnd(1024), r = Math.pow(Math.random(), 3) * 9 + .6;
+    x.fillStyle = Math.random() < .7 ? `rgba(138,85,50,${rnd(.35, .8)})` : `rgba(90,52,30,${rnd(.4, .8)})`;
+    x.beginPath(); x.ellipse(X, Y, r, r * rnd(.5, 1), rnd(PI), 0, PI * 2); x.fill();
+  }
+  for (let i = 0; i < 160; i++) {           // goresan cat terkelupas
+    x.strokeStyle = Math.random() < .5 ? 'rgba(255,245,220,.35)' : 'rgba(110,70,40,.3)';
+    x.lineWidth = rnd(.6, 2); const X = rnd(1024), Y = rnd(1024), a = rnd(PI * 2), L = rnd(12, 90);
+    x.beginPath(); x.moveTo(X, Y); x.lineTo(X + Math.cos(a) * L, Y + Math.sin(a) * L); x.stroke();
+  }
+  const t = ctex(c); t.wrapS = t.wrapT = T.RepeatWrapping; return t;
+}
+
+/* stiker (vinil die-cut dengan outline gelap) */
+function stickerHead() {
+  const [c, x] = mk(256, 256); x.translate(128, 132);
+  const egg = () => { x.beginPath(); x.ellipse(0, 0, 70, 108, 0, 0, PI * 2); };
+  egg(); x.lineWidth = 16; x.strokeStyle = PAL.bronze; x.stroke();
+  egg(); const gr = x.createLinearGradient(-60, -100, 60, 100); gr.addColorStop(0, '#f6e2b0'); gr.addColorStop(1, '#cfa66e'); x.fillStyle = gr; x.fill();
+  x.save(); egg(); x.clip();
+  for (let i = 0; i < 70; i++) { x.fillStyle = `rgba(138,85,50,${rnd(.3, .7)})`; x.beginPath(); x.arc(rnd(-70, 70), rnd(-108, 108), rnd(.8, 3.5), 0, PI * 2); x.fill(); }
+  x.restore();
+  x.strokeStyle = PAL.bronze; x.lineWidth = 5; x.lineCap = 'round';
+  x.beginPath(); x.ellipse(0, -46, 48, 44, 0, PI * 1.05, PI * 1.95); x.stroke();          // kubah atas
+  x.beginPath(); x.moveTo(-66, 30); x.quadraticCurveTo(0, 52, 66, 30); x.stroke();       // visor
+  x.fillStyle = PAL.bronze; for (const sx of [-1, 1]) { x.beginPath(); x.arc(sx * 28, -4, 9, 0, PI * 2); x.fill(); }
+  return ctex(c);
+}
+function stickerCaution() {
+  const [c, x] = mk(256, 256); x.translate(128, 140);
+  const tri = r => { x.beginPath(); for (let i = 0; i < 3; i++) { const a = -PI / 2 + i * PI * 2 / 3; x[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } x.closePath(); };
+  x.lineJoin = 'round'; tri(112); x.fillStyle = PAL.bronze; x.fill(); x.lineWidth = 14; x.strokeStyle = PAL.bronze; x.stroke();
+  tri(92); x.fillStyle = '#e8b23a'; x.fill();
+  x.fillStyle = PAL.bronze; x.font = '900 100px "Archivo Black", "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('!', 0, 14);
+  return ctex(c);
+}
+function stickerText(str, font, w, h, fill, fill2, line, skew, rot, extra) {
+  const [c, x] = mk(w, h); x.translate(w / 2, h / 2); x.rotate(rot || 0); x.transform(1, 0, skew || 0, 1, 0, 0);
+  x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineJoin = 'round'; x.miterLimit = 2;
+  x.lineWidth = h * .2; x.strokeStyle = line; x.strokeText(str, 0, 4);
+  const gr = x.createLinearGradient(0, -h * .3, 0, h * .3); gr.addColorStop(0, fill); gr.addColorStop(1, fill2);
+  x.fillStyle = gr; x.fillText(str, 0, 0);
+  if (extra) extra(x, w, h);
+  return ctex(c);
+}
+function makeLabel() {
+  const [c, x] = mk(1024, 160); x.translate(512, 84);
+  x.transform(1, 0, -0.24, 1, 0, 0);
+  x.font = '900 104px "Russo One", "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.save(); x.scale(1.05, 1);
+  if (x.letterSpacing !== undefined) x.letterSpacing = '8px';
+  x.fillStyle = 'rgba(255,240,210,.55)'; x.fillText('DROID', 2, 4);
+  const gr = x.createLinearGradient(0, -40, 0, 40); gr.addColorStop(0, '#5a3a28'); gr.addColorStop(1, PAL.bronze);
+  x.fillStyle = gr; x.fillText('DROID', 0, 0);
+  x.globalCompositeOperation = 'destination-out'; x.fillRect(-600, -6, 1200, 6); x.fillRect(-600, 22, 1200, 3);   // potongan stencil
+  x.restore();
+  return ctex(c);
+}
+function makeLetter(L) {
+  const [c, x] = mk(128, 128); x.font = '900 86px "Russo One", "Arial Black", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = 'rgba(255,235,200,.4)'; x.fillText(L, 64, 70); x.fillStyle = '#3a1f12'; x.fillText(L, 64, 67); return ctex(c);
+}
+function makeDpadMarks() {
+  const [c, x] = mk(256, 256); x.translate(128, 128); x.strokeStyle = 'rgba(240,215,170,.6)'; x.lineWidth = 6; x.lineCap = 'round'; x.lineJoin = 'round';
+  for (let i = 0; i < 4; i++) { x.save(); x.rotate(i * PI / 2); x.beginPath(); x.moveTo(-12, -88); x.lineTo(0, -100); x.lineTo(12, -88); x.stroke(); x.restore(); }
+  x.beginPath(); x.arc(0, 0, 18, 0, PI * 2); x.fillStyle = 'rgba(0,0,0,.35)'; x.fill();
+  return ctex(c);
+}
+function makeSmallLabels() {
+  const [c, x] = mk(512, 64); x.font = '700 30px "Montserrat", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (x.letterSpacing !== undefined) x.letterSpacing = '4px';
+  x.fillStyle = PAL.rustDark; x.fillText('START', 156, 34); x.fillText('SELECT', 356, 34); return ctex(c);
+}
+function makeGrille() {
+  const [c, x] = mk(256, 256);
+  for (let r = 0; r < 6; r++) for (let q = 0; q < 6; q++) {
+    const X = 30 + q * 40, Y = 30 + r * 40;
+    if ((r === 0 && q < 2) || (r === 1 && q === 0)) continue;   // sudut terpotong seperti referensi
+    x.beginPath(); x.arc(X, Y, 9, 0, PI * 2); x.fillStyle = '#2a1913'; x.fill();
+    x.beginPath(); x.arc(X, Y + 2, 9, 0, PI); x.strokeStyle = 'rgba(255,235,200,.3)'; x.lineWidth = 2; x.stroke();
+  }
+  return ctex(c);
+}
+function makeDust() {
+  const [c, x] = mk(64, 64); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return ctex(c);
+}
+function makeGlass() {
+  const [c, x] = mk(256, 256); const g = x.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.32, 'rgba(255,255,255,.0)'); g.addColorStop(.38, 'rgba(255,255,255,.55)'); g.addColorStop(.46, 'rgba(255,255,255,.12)'); g.addColorStop(.6, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 256); return ctex(c, false);
+}
+
+/* ───────────── layar CRT ───────────── */
+const LW = 240, LH = 146;                       // rasio layar console = bukaan bezel
+const OSD_W = LW * 2, OSD_H = LH * 2;
+const [osdC, og] = mk(OSD_W, OSD_H);          // boot hijau + prompt START, dikomposit di atas screenshot
+const osdTex = new T.CanvasTexture(osdC); osdTex.minFilter = T.LinearFilter; osdTex.generateMipmaps = false;
+const GREEN = '#7dff6a', GREEN_DIM = '#2f7a28';
+const ASCII_COLS = 120, ASCII_RAMP = ' .:-=+*#%@';  // sel karakter; baris dihitung dari rasio layar (glyph ±0,6 lebar/tinggi)
+
+/* crop "cover" di dalam roi (bagian tekstur, uv): bagian yang mengisi target beraspek tgtA → [offX, offY, scaleX, scaleY] */
+function coverCrop(texA, tgtA, out, roi = [0, 0, 1, 1]) {
+  const [rx, ry, rw, rh] = roi, a = texA * rw / rh;
+  if (tgtA > a) out.set(rx, ry + rh * (1 - a / tgtA) / 2, rw, rh * a / tgtA);
+  else out.set(rx + rw * (1 - tgtA / a) / 2, ry, rw * tgtA / a, rh);
+  return out;
+}
+/* area terang screenshot (ruangan main/ tanpa bingkai gelap), uv dengan y ke atas seperti tekstur */
+function brightRoi(img) {
+  const w = 160, h = Math.round(w * img.height / img.width), [c, x] = mk(w, h);
+  x.drawImage(img, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
+    const p = (y * w + i) * 4; if (d[p] * .3 + d[p + 1] * .59 + d[p + 2] * .11 > 45) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  }
+  if (x1 < 0) return [0, 0, 1, 1];
+  return [x0 / w, 1 - (y1 + 1) / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h];
+}
+/* atlas glyph ASCII: 10 karakter putih di atas transparan */
+function makeGlyphs() {
+  const GW = 32, GH = 48, [c, x] = mk(GW * ASCII_RAMP.length, GH);
+  x.font = `bold ${GH * .82}px "DotGothic16", "Courier New", monospace`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
+  [...ASCII_RAMP].forEach((ch, i) => x.fillText(ch, GW * i + GW / 2, GH * .54));
+  const t = new T.CanvasTexture(c); t.minFilter = T.LinearFilter; t.generateMipmaps = false; return t;
+}
+
+const CRT = {
+  uniforms: {
+    tScreen: { value: null }, tOsd: { value: osdTex }, uCrop: { value: new T.Vector4(0, 0, 1, 1) },
+    uTime: { value: 0 }, uMorph: { value: 0 }, uLinear: { value: 1 }, uBright: { value: 1.12 }, uAlpha: { value: 1 },
+    uHasScreen: { value: 0 }, tGlyph: { value: null }, uGrid: { value: new T.Vector2(ASCII_COLS, Math.round(.6 * ASCII_COLS * LH / LW)) },
+  },
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `
+    uniform sampler2D tScreen,tOsd,tGlyph; uniform vec4 uCrop; uniform vec2 uGrid; uniform float uTime,uMorph,uLinear,uBright,uAlpha,uHasScreen; varying vec2 vUv;
+    void main(){
+      float fx=1.-uMorph;
+      vec2 c=vUv*2.-1.; c*=1.+.035*fx*dot(c,c); vec2 uv=c*.5+.5;                // lengkung barrel tipis: layar tetap penuh
+      float inside=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
+      vec2 q=abs(vUv-.5)*vec2(${(LW / LH).toFixed(4)},1.), hb=vec2(${(LW / LH / 2).toFixed(4)},.5);   // sudut tabung CRT membulat
+      float rr=.085*fx, dd=length(max(q-hb+rr,0.))-rr; inside*=1.-smoothstep(-.004,.004,dd);
+      vec2 s=uCrop.xy+clamp(uv,0.,1.)*uCrop.zw; float ca=.0022*fx;              // chromatic aberration
+      vec3 real=vec3(texture2D(tScreen,s+vec2(ca,0.)).r,texture2D(tScreen,s).g,texture2D(tScreen,s-vec2(ca,0.)).b)*uHasScreen;
+      // fosfor hijau: gambar asli per piksel (tetap jelas) + tekstur ASCII tipis per sel
+      // nada = luminans dengan kontras kuat: langit senja jadi redup, robot krem & awan menyala
+      float pl=smoothstep(.42,.9,dot(real,vec3(.299,.587,.114)))*.85+.12*dot(real,vec3(.299,.587,.114));
+      vec2 g=uv*uGrid, cell=floor(g), f=fract(g);
+      vec3 cs=texture2D(tScreen,uCrop.xy+clamp((cell+.5)/uGrid,0.,1.)*uCrop.zw).rgb*uHasScreen;
+      float cl=clamp(smoothstep(.42,.9,dot(cs,vec3(.299,.587,.114))),0.,.999);
+      float glyph=texture2D(tGlyph,vec2((floor(cl*${ASCII_RAMP.length}.)+f.x)/${ASCII_RAMP.length}.,f.y)).a;
+      vec3 phos=vec3(.32,1.,.28)*(.03+pl*.85)*(.85+.22*glyph)+vec3(.008,.025,.008);
+      vec3 col=mix(phos,real,smoothstep(.0,.65,uMorph));                        // morph: hijau luruh ke gambar asli
+      vec4 o=texture2D(tOsd,clamp(uv,0.,1.)); col=mix(col,o.rgb,o.a);
+      float sl=.5+.5*cos(uv.y*${LH}.*6.2832); col*=mix(1.,.74+.26*sl,fx);   // scanline
+      float m=mod(floor(uv.x*${LW * 3}.),3.);                                       // shadow mask RGB
+      vec3 mask=vec3(m==0.?1.:.72,m==1.?1.:.72,m==2.?1.:.72); col*=mix(vec3(1.),mask*1.18,.5*fx);
+      float bar=fract(uv.y+uTime*.13); col*=1.-.07*fx*smoothstep(.86,1.,bar);      // bar gulung
+      col*=1.-.025*fx*(.5+.5*sin(uTime*57.));                                       // flicker
+      vec2 d=uv-.5; col*=mix(1.,smoothstep(.78,.36,length(d*vec2(1.,1.18))),.55*fx); // vignette sudut
+      col*=inside*mix(uBright,1.,uMorph);
+      if(uLinear>.5) col=pow(col,vec3(2.2));
+      gl_FragColor=vec4(col,uAlpha);
+    }`
+};
+
+/* boot OSD: progress diambil dari loader main/ (iframe same-origin) */
+const BOOT = { p: 0, status: 'Booting', ready: false, readyAt: 0, flash: '', flashT: 0, startedAt: performance.now(), main: false, shot: false };
+const markReady = () => { if (BOOT.main && BOOT.shot && !BOOT.ready) Object.assign(BOOT, { ready: true, readyAt: performance.now(), p: 1, status: 'Ready' }); };
+// didaftarkan sejak awal: main/ bisa selesai boot sebelum console 3D selesai dibangun
+addEventListener('message', e => { if (e.origin === location.origin && e.source === iframe.contentWindow && e.data === 'main:ready') { BOOT.main = true; markReady(); } });
+const mainFallback = () => setTimeout(() => { BOOT.main = true; markReady(); }, 35000);   // main/ gagal boot: tetap bisa masuk ke layar error-nya
+if (iframe.contentDocument && iframe.contentDocument.readyState === 'complete' && iframe.contentWindow.location.href !== 'about:blank') mainFallback();
+else iframe.addEventListener('load', mainFallback, { once: true });
+function drawOSD(now) {
+  const t = (now - BOOT.startedAt) / 1000;
+  og.clearRect(0, 0, OSD_W, OSD_H);
+  // boot hijau tampil selama loading, lalu memudar 0,6 detik setelah siap
+  const bootA = BOOT.ready ? clamp(1 - (now - BOOT.readyAt) / 600, 0, 1) : 1;
+  if (bootA > 0) {
+    og.globalAlpha = bootA;
+    og.fillStyle = '#071407'; og.fillRect(0, 0, OSD_W, OSD_H);
+    og.font = '16px "DotGothic16", monospace'; og.textBaseline = 'top'; og.fillStyle = GREEN;
+    const lines = ['DROID v0.3', 'MEM CHECK ........ OK', 'SERVO BUS ........ OK', 'MOUNT /main ......'];
+    lines.forEach((s, i) => { if (t > .25 + i * .3) og.fillText(s, 18, 18 + i * 24); });
+    if (t > 1.3) {
+      og.fillStyle = GREEN_DIM; og.fillRect(18, 132, OSD_W - 36, 14);
+      og.fillStyle = GREEN; og.fillRect(20, 134, (OSD_W - 40) * BOOT.p, 10);
+      og.fillText(`${String(Math.round(BOOT.p * 100)).padStart(3, ' ')}%  ${BOOT.status}`, 18, 156);
+    }
+    if ((t * 2 | 0) % 2) og.fillRect(18, 236, 10, 16);                    // kursor kedip
+    og.globalAlpha = 1;
+  }
+  const msg = BOOT.flashT > now ? BOOT.flash : BOOT.ready && !ENTERING ? 'PRESS START' : '';
+  if (msg && (BOOT.flashT > now || (t * 1.6 | 0) % 3 !== 2)) {
+    og.font = '16px "Silkscreen", monospace'; og.textAlign = 'center'; og.textBaseline = 'middle';
+    const w = og.measureText(msg).width + 28;
+    og.fillStyle = 'rgba(26,16,11,.78)'; og.beginPath(); og.roundRect(OSD_W / 2 - w / 2, OSD_H - 46, w, 28, 6); og.fill();
+    og.fillStyle = PAL.sun; og.fillText(msg, OSD_W / 2, OSD_H - 31); og.textAlign = 'left';
+  }
+  osdTex.needsUpdate = true;
+}
+let ENTERING = false;
+
+/* ───────────── audio ───────────── */
+const AU = { ctx: null, master: null, sfx: null, on: true };
+function audioInit() {
+  if (AU.ctx) { if (AU.ctx.state === 'suspended') AU.ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  const a = AU.ctx = new AC(); AU.master = a.createGain(); AU.master.gain.value = AU.on ? .9 : 0; AU.master.connect(a.destination);
+  AU.sfx = a.createGain(); AU.sfx.gain.value = .5; AU.sfx.connect(AU.master);
+  // ambience ruangan: dengung lampu + udara
+  const hum = a.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 100;
+  const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220;
+  const hg = a.createGain(); hg.gain.value = .018; hum.connect(lp); lp.connect(hg); hg.connect(AU.master); hum.start();
+  const len = a.sampleRate * 2, buf = a.createBuffer(1, len, a.sampleRate), ch = buf.getChannelData(0); let last = 0;
+  for (let i = 0; i < len; i++) { last = (last + .02 * (Math.random() * 2 - 1)) / 1.02; ch[i] = last * 3.2; }
+  const air = a.createBufferSource(); air.buffer = buf; air.loop = true; const ag = a.createGain(); ag.gain.value = .05; air.connect(ag); ag.connect(AU.master); air.start();
+}
+function tone(f, d, type = 'square', v = .12, slide = 0, delay = 0) {
+  const a = AU.ctx; if (!a || !AU.on) return; const t = a.currentTime + delay;
+  const o = a.createOscillator(), gn = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+  gn.gain.setValueAtTime(v, t); gn.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(gn); gn.connect(AU.sfx); o.start(t); o.stop(t + d + .02);
+}
+function noise(d, v = .2, f = 1200) {
+  const a = AU.ctx; if (!a || !AU.on) return; const t = a.currentTime, n = a.sampleRate * d | 0, b = a.createBuffer(1, n, a.sampleRate), c = b.getChannelData(0);
+  for (let i = 0; i < n; i++) c[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = a.createBufferSource(); s.buffer = b; const bp = a.createBiquadFilter(); bp.type = 'lowpass'; bp.frequency.value = f; const gn = a.createGain(); gn.gain.value = v;
+  s.connect(bp); bp.connect(gn); gn.connect(AU.sfx); s.start(t);
+}
+const SFX = {
+  click: () => { noise(.025, .25, 4000); tone(2200, .02, 'square', .03); },
+  deny: () => tone(180, .12, 'square', .05),
+  enter: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, .12, 'square', .07, 0, i * .09)); tone(120, 1.1, 'sawtooth', .05, 900, .3); noise(.5, .15, 2500); },
+};
+
+/* properti bengkel 3D di dinding; roda gigi dikembalikan agar bisa diputar di loop */
+function buildWorkshop(plastic) {
+  const rust = new T.MeshStandardMaterial({ color: col(0x9a6a44), metalness: .75, roughness: .55, roughnessMap: plastic, envMapIntensity: .3 });
+  const steel = new T.MeshStandardMaterial({ color: col(0xa8a196), metalness: .9, roughness: .35, roughnessMap: plastic, envMapIntensity: .45 });
+  const amber = new T.MeshPhysicalMaterial({ color: col(0xe0a368), roughness: .35, clearcoat: .6, envMapIntensity: .3 });
+  const add = (m, x, y, z, rz = 0) => { m.position.set(x, y, z); m.rotation.z = rz; m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); scene.add(m); return m; };
+  const gear = (r, teeth, mat) => {
+    const s = new T.Shape(), ri = r * .82, st = PI * 2 / teeth;
+    for (let k = 0; k < teeth; k++) {
+      const a = k * st, pt = (rr, aa) => [Math.cos(aa) * rr, Math.sin(aa) * rr];
+      [[ri, a], [r, a + st * .18], [r, a + st * .46], [ri, a + st * .64]].forEach(([rr, aa], i) => s[k || i ? 'lineTo' : 'moveTo'](...pt(rr, aa)));
+    }
+    const hole = (cx, cy, hr) => { const p = new T.Path(); p.absarc(cx, cy, hr, 0, PI * 2, true); s.holes.push(p); };
+    hole(0, 0, r * .16);
+    for (let k = 0; k < 5; k++) hole(Math.cos(k * PI * .4) * r * .5, Math.sin(k * PI * .4) * r * .5, r * .14);
+    const geo = new T.ExtrudeGeometry(s, { depth: .028, bevelEnabled: true, bevelThickness: .005, bevelSize: .005, bevelSegments: 2, curveSegments: 10 });
+    const g = new T.Group(); g.add(new T.Mesh(geo, mat));
+    const axle = new T.Mesh(new T.CylinderGeometry(r * .13, r * .13, .07, 16), steel); axle.rotation.x = PI / 2; axle.position.z = .02; g.add(axle);
+    return g;
+  };
+  const peg = (x, y) => { const m = new T.Mesh(new T.CylinderGeometry(.008, .008, .07, 8), steel); m.rotation.x = PI / 2; add(m, x, y, .035); };
+  // sepasang roda gigi saling mengunci di pegboard kiri + satu mengintip di balik console (terlihat di HP)
+  const big = add(gear(.27, 16, rust), -1.32, .9, .012), small = add(gear(.155, 9, steel), -1.32 + .3, .9 - .25, .016);
+  const peek = add(gear(.14, 10, rust), .63, .48, .004);
+  // kunci pas: gagang + ring di atas + mulut terbuka di bawah, tergantung di pasak
+  const wrench = new T.Group();
+  wrench.add(new T.Mesh(new T.RoundedBoxGeometry(.052, .46, .018, 2, .008), steel));
+  const ringEnd = new T.Mesh(new T.TorusGeometry(.045, .017, 10, 28), steel); ringEnd.position.y = .25; wrench.add(ringEnd);
+  const jaw = new T.Mesh(new T.TorusGeometry(.05, .018, 10, 28, PI * 1.45), steel); jaw.position.y = -.26; jaw.rotation.z = -PI * .5 - PI * .225 + PI; wrench.add(jaw);
+  add(wrench, 1.12, .62, .03, -.22); peg(1.12 + Math.sin(.22) * .25, .62 + Math.cos(.22) * .25);
+  // obeng: gagang amber berparit + batang baja
+  const sd = new T.Group();
+  const handle = new T.Mesh(new T.CylinderGeometry(.03, .034, .17, 12), amber); handle.position.y = .1; sd.add(handle);
+  const shaft = new T.Mesh(new T.CylinderGeometry(.008, .008, .24, 8), steel); shaft.position.y = -.1; sd.add(shaft);
+  const tip = new T.Mesh(new T.ConeGeometry(.012, .03, 4), steel); tip.position.y = -.235; tip.rotation.x = PI; sd.add(tip);
+  add(sd, 1.5, .62, .045, .08); peg(1.5, .79);
+  // palu: kepala baja + gagang kayu karat, tergantung terbalik di pasak pegboard kiri
+  const hammer = new T.Group();
+  const shaftH = new T.Mesh(new T.CylinderGeometry(.016, .02, .42, 10), amber); hammer.add(shaftH);
+  const headH = new T.Mesh(new T.RoundedBoxGeometry(.2, .055, .055, 2, .01), steel); headH.position.y = -.22; hammer.add(headH);
+  add(hammer, -1.62, .05, .045, .1); peg(-1.62 - Math.sin(.1) * .2, .05 + .2);
+  // gergaji: bilah baja bergerigi + gagang amber, tergantung di bawah roda gigi
+  const blade = new T.Shape(); blade.moveTo(0, .05); blade.lineTo(.5, .035);
+  for (let i = 0; i <= 14; i++) blade.lineTo(.5 - i * .0357, i % 2 ? -.05 : -.03);
+  blade.lineTo(0, -.04); blade.closePath();
+  const saw = new T.Group();
+  const bladeM = new T.Mesh(new T.ExtrudeGeometry(blade, { depth: .004, bevelEnabled: false }), steel); saw.add(bladeM);
+  const grip = new T.Mesh(new T.RoundedBoxGeometry(.13, .11, .03, 2, .02), amber); grip.position.set(-.05, 0, .002); saw.add(grip);
+  add(saw, -1.35, .3, .04, -.06); peg(-1.4, .31);
+  // mur dan baut di rak kecil bawah pegboard kanan
+  const shelf = add(new T.Mesh(new T.BoxGeometry(.6, .025, .12), rust), 1.6, -.62, .06);
+  [[-.2, .9], [-.07, .7], [.08, 1], [.2, .8]].forEach(([dx, sc]) => {
+    const nut = new T.Mesh(new T.CylinderGeometry(.03 * sc, .03 * sc, .022 * sc, 6), steel); nut.rotation.x = PI / 2; add(nut, 1.6 + dx, -.6 + .02 * sc, .1);
+  });
+  // Droid 3D tergantung di pegboard kanan di bawah kunci pas: GLB yang sama dengan main/ (cache dipakai bersama)
+  const draco = new T.DRACOLoader().setDecoderPath('main/vendor/draco/');
+  new T.GLTFLoader().setDRACOLoader(draco).load('main/assets/clanker.glb?v=rig4', g => {
+    const m = g.scene, bb = new T.Box3().setFromObject(m), h = bb.max.y - bb.min.y, s = .78 / h;
+    m.scale.setScalar(s);
+    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.material.map) o.material.map.encoding = T.sRGBEncoding;
+      o.material.envMapIntensity = .25; o.material.color.setRGB(.62, .55, .46); } });   // redup & hangat seperti perkakas lain
+    const grp = new T.Group(); grp.add(m);
+    m.position.set(-(bb.min.x + bb.max.x) / 2 * s, -bb.max.y * s, -bb.min.z * s);   // titik gantung = puncak kepala, punggung rata dinding
+    grp.position.set(1.32, .3, .012); grp.rotation.z = -.05;
+    scene.add(grp); peg(1.32, .31);
+    draco.dispose();
+  }, undefined, () => { });
+  return { big, small, peek, ratio: 16 / 9 };
+}
+
+/* ───────────── build world ───────────── */
+async function build() {
+  await loadFonts();
+  const wall = makeWall();
+  const plastic = makePlasticMap();
+
+  // dinding
+  const wallMat = new T.MeshStandardMaterial({ map: wall.map, bumpMap: wall.bump, bumpScale: .006, roughness: .93, metalness: 0, envMapIntensity: .08 });
+  const wallMesh = new T.Mesh(new T.PlaneGeometry(WALL.w, WALL.h), wallMat);
+  wallMesh.position.y = WALL.cy; wallMesh.receiveShadow = true; scene.add(wallMesh);
+  const gears = buildWorkshop(plastic);
+
+  // dudukan dinding + ring kunci
+  const mountMat = new T.MeshStandardMaterial({ color: col(0x6c4c3b), roughness: .62, roughnessMap: plastic, envMapIntensity: .12 });
+  const mount = new T.Mesh(new T.RoundedBoxGeometry(.088, .12, .05, 3, .012), mountMat);
+  mount.position.set(wx(603), wy(70), .025); mount.castShadow = true; scene.add(mount);
+  const metal = new T.MeshStandardMaterial({ color: col(0xa89880), metalness: 1, roughness: .34, envMapIntensity: .45 });
+  const ring = new T.Mesh(new T.TorusGeometry(.124, .0075, 16, 96), metal);
+  ring.position.set(0, wy(170), .03); ring.castShadow = true; scene.add(ring);
+
+  // rig ayun: semua di bawah ring
+  const PIV = wy(245);
+  const swing = new T.Group(); swing.position.set(0, PIV, .03); scene.add(swing);
+  const dev = new T.Group(); dev.position.set(0, -PIV, -.03); swing.add(dev);
+
+  const linkGeo = new T.TorusGeometry(.017, .0045, 10, 24); linkGeo.scale(1, 1.55, 1);
+  for (let i = 0; i < 5; i++) {
+    const m = new T.Mesh(linkGeo, metal);
+    m.position.set(0, PIV - .03 - i * .049, .03); if (i % 2) m.rotation.y = PI / 2;
+    m.castShadow = true; dev.add(m);
+  }
+  const holeRing = new T.Mesh(new T.TorusGeometry(.029, .005, 12, 40), metal);
+  holeRing.position.set(0, wy(432), .058); holeRing.rotation.y = PI / 2.3; holeRing.castShadow = true; dev.add(holeRing);
+
+  // badan console
+  const ext = (shape, depth, bevel, segs = 4) => { const geo = new T.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: segs, curveSegments: 24 }); geo.translate(0, 0, bevel); return geo; };
+  const rrShape = (w, h, r, cx = 0, cy = 0) => { const s = new T.Shape(), x = cx - w / 2, y = cy - h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -PI / 2, 0); s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, PI / 2); s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, PI / 2, PI); s.lineTo(x, y + r); s.absarc(x + r, y + r, r, PI, PI * 1.5); return s; };
+  const BW = 1.0, BH = (1220 - 420) / 600, BD = .07, BV = .012, GAP = .012;
+  const bodyShape = rrShape(BW, BH, .045);
+  const hole = new T.Path(); hole.absarc(0, wy(437), .017, 0, PI * 2, true); bodyShape.holes.push(hole);
+  const paint = makeWornPaint(); paint.repeat.set(1.1, 1.1);
+  const bodyMat = new T.MeshStandardMaterial({ color: col(0xffffff), map: paint, roughness: .62, roughnessMap: plastic, bumpMap: plastic, bumpScale: .0006, metalness: .15, envMapIntensity: .14 });
+  plastic.repeat.set(1.2, 1.2);
+  const body = new T.Mesh(ext(bodyShape, BD, BV), bodyMat);
+  body.position.z = GAP; body.castShadow = true; body.receiveShadow = true; body.userData.ctl = 'body'; dev.add(body);
+  const FZ = GAP + BD + BV * 2;
+
+  const darkMat = new T.MeshStandardMaterial({ color: col(0x2a1913), roughness: .36, metalness: 0, envMapIntensity: .18 });
+  const bez = new T.Mesh(ext(rrShape(.9, (805 - 470) / 600, .03), .002, .003, 3), darkMat);
+  bez.position.set(0, wy(637.5), FZ - .002); bez.receiveShadow = true; dev.add(bez);
+  const BZ = FZ + .006;
+
+  // layar CRT
+  const lcdMat = new T.ShaderMaterial({ uniforms: T.UniformsUtils.clone(CRT.uniforms), vertexShader: CRT.vertexShader, fragmentShader: CRT.fragmentShader });
+  lcdMat.uniforms.tOsd.value = osdTex; lcdMat.uniforms.tGlyph.value = makeGlyphs();
+  const lcdW = .87, lcdH = lcdW * LH / LW;          // memenuhi bukaan bezel (.9 × .558)
+  const lcd = new T.Mesh(new T.PlaneGeometry(lcdW, lcdH), lcdMat);
+  lcd.position.set(0, wy(637.5), BZ + .0006); lcd.userData.ctl = 'screen'; dev.add(lcd);
+  const glass = new T.Mesh(new T.PlaneGeometry(.884, (805 - 470) / 600 - .016), new T.MeshStandardMaterial({ color: col(0xffffff), roughness: .06, metalness: 1, transparent: true, opacity: .055, alphaMap: makeGlass(), envMapIntensity: 2.2, depthWrite: false }));
+  glass.position.set(0, wy(637.5), BZ + .003); dev.add(glass);
+
+  // decal
+  const decal = (tex, w, h, x, y, rot = 0, z = FZ + .0008, rough = .4) => {
+    const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: .02, roughness: rough, metalness: 0, envMapIntensity: .6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.position.set(x, y, z); m.rotation.z = rot; m.receiveShadow = true; dev.add(m); return m;
+  };
+  decal(makeLabel(), .42, .0656, wx(600), wy(833), 0, FZ + .0006, .5);
+  decal(stickerHead(), .15, .15, wx(640), wy(905), -.08);
+  decal(stickerCaution(), .12, .12, wx(368), wy(1160), .1);
+  decal(stickerText('DROID!', '150px "Archivo Black", "Arial Black", sans-serif', 640, 220, '#f0a860', '#c46a30', PAL.bronze, -.15, -.05,
+    (x) => { x.fillStyle = 'rgba(255,240,210,.55)'; x.fillRect(-200, -42, 30, 6); x.fillRect(90, -38, 22, 5); }), .28, .096, wx(600), wy(1078), -.06);
+  decal(stickerText('UNIT-07', '72px "DotGothic16", monospace', 420, 130, '#9db8ec', PAL.sky, '#14213d', 0, 0), .2, .062, wx(822), wy(1050), .12);
+  decal(stickerText('BEEP', '96px "Russo One", "Arial Black", sans-serif', 380, 180, '#f6e2b0', PAL.rust, PAL.bronze, -.35, 0,
+    (x) => { x.strokeStyle = PAL.bronze; x.lineWidth = 8; x.beginPath(); x.moveTo(-150, 62); x.lineTo(-40, 62); x.stroke(); x.strokeStyle = PAL.sun; x.lineWidth = 4; x.beginPath(); x.moveTo(-148, 62); x.lineTo(-44, 62); x.stroke(); }), .26, .123, wx(708), wy(1180), -.16);
+  decal(makeSmallLabels(), .26, .0325, wx(600), wy(1151), 0, FZ + .0005, .6);
+  decal(makeGrille(), .125, .125, wx(822), wy(1132), 0, FZ + .0004, .5);
+
+  // D-pad
+  const dpadC = new T.Vector2(wx(445), wy(968));
+  const recessMat = new T.MeshStandardMaterial({ color: col(0x4a3226), roughness: .55, roughnessMap: plastic, envMapIntensity: .08 });
+  const disc = new T.Mesh(ext(new T.Shape().absarc(0, 0, .176, 0, PI * 2), .002, .004, 3), recessMat);
+  disc.position.set(dpadC.x, dpadC.y, FZ - .002); disc.receiveShadow = true; dev.add(disc);
+  const a = .136, b = .045, cr = new T.Shape();
+  [[-b, a], [b, a], [b, b], [a, b], [a, -b], [b, -b], [b, -a], [-b, -a], [-b, -b], [-a, -b], [-a, b], [-b, b]].forEach(([X, Y], i) => i ? cr.lineTo(X, Y) : cr.moveTo(X, Y));
+  const dpad = new T.Group(); dpad.position.set(dpadC.x, dpadC.y, FZ + .005); dev.add(dpad);
+  const dpadMesh = new T.Mesh(ext(cr, .014, .007, 4), new T.MeshStandardMaterial({ color: col(0x6c4c3b), roughness: .45, roughnessMap: plastic, envMapIntensity: .15 }));
+  dpadMesh.castShadow = true; dpadMesh.receiveShadow = true; dpadMesh.userData.ctl = 'dpad'; dpad.add(dpadMesh);
+  const marks = new T.Mesh(new T.PlaneGeometry(.29, .29), new T.MeshBasicMaterial({ map: makeDpadMarks(), transparent: true, depthWrite: false }));
+  marks.position.z = .0285; dpad.add(marks);
+
+  // recess + tombol A/B
+  const pA = new T.Vector2(wx(705), wy(1015)), pB = new T.Vector2(wx(812), wy(938));
+  const mid = pA.clone().add(pB).multiplyScalar(.5), ang = Math.atan2(pB.y - pA.y, pB.x - pA.x), len = pA.distanceTo(pB);
+  const pill = new T.Mesh(ext(rrShape(len + .17, .162, .081), .002, .004, 3), recessMat);
+  pill.position.set(mid.x, mid.y, FZ - .002); pill.rotation.z = ang; pill.receiveShadow = true; dev.add(pill);
+  const R = .064, H = .03;
+  const prof = [new T.Vector2(0, H), new T.Vector2(R * .74, H), new T.Vector2(R * .9, H - .003), new T.Vector2(R * .98, H - .009), new T.Vector2(R, H - .016), new T.Vector2(R, 0)];
+  const btnGeo = new T.LatheGeometry(prof.reverse(), 48); btnGeo.rotateX(PI / 2);
+  const btnMat = new T.MeshPhysicalMaterial({ color: col(0xc9824a), roughness: .32, clearcoat: .6, clearcoatRoughness: .3, envMapIntensity: .35, emissive: col(0x4a2208), emissiveIntensity: .35 });
+  const mkBtn = (p, L) => {
+    const grp = new T.Group(); grp.position.set(p.x, p.y, FZ); dev.add(grp);
+    const m = new T.Mesh(btnGeo, btnMat); m.castShadow = true; m.userData.ctl = L; grp.add(m);
+    const lt = new T.Mesh(new T.CircleGeometry(R * .7, 32), new T.MeshStandardMaterial({ map: makeLetter(L), transparent: true, roughness: .35, depthWrite: false }));
+    lt.position.z = H + .0006; grp.add(lt); grp.userData.base = FZ; return grp;
+  };
+  const btnA = mkBtn(pA, 'A'), btnB = mkBtn(pB, 'B');
+
+  // start / select
+  const capMat = new T.MeshStandardMaterial({ color: col(0x8c6a4f), roughness: .45, envMapIntensity: .25 });
+  const capGeo = ext(rrShape(.08, .022, .011), .005, .004, 3);
+  const mkCap = (x, ctl) => { const m = new T.Mesh(capGeo, capMat); m.position.set(x, wy(1131), FZ); m.castShadow = true; m.userData.ctl = ctl; m.userData.base = FZ; dev.add(m); return m; };
+  const capStart = mkCap(wx(570), 'START'), capSelect = mkCap(wx(632), 'SELECT');
+
+
+  // lampu: matahari gurun dari kiri atas, satu aksen langit dingin dari kanan
+  scene.add(new T.HemisphereLight(0xffd9a8, 0x2a1810, .22));
+  const key = new T.SpotLight(0xffd9a8, 1.55, 9, .5, .85, 1.4);
+  key.position.set(-.65, 2.9, 2.6); key.target.position.set(0, .15, 0); scene.add(key, key.target);
+  key.castShadow = true; key.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048); key.shadow.bias = -.0003; key.shadow.normalBias = .004; key.shadow.radius = 5;
+  key.shadow.camera.near = 1; key.shadow.camera.far = 7;
+  const fill = new T.SpotLight(0x4468b1, .65, 10, .7, 1, 1.2); fill.position.set(2.8, .6, 1.8); fill.target.position.set(0, 0, 0); scene.add(fill, fill.target);
+  const rim = new T.PointLight(0xffc890, .6, 3, 2); rim.position.set(.9, 1.6, .6); scene.add(rim);
+  const lcdGlow = new T.PointLight(0x7dff6a, .45, .9, 2);   // pendar fosfor hijau lcdGlow.position.set(0, wy(637.5), .32); dev.add(lcdGlow);
+
+  // debu di sorot lampu
+  const N = LOW ? 70 : 140, dpos = new Float32Array(N * 3), dvel = [];
+  for (let i = 0; i < N; i++) { dpos[i * 3] = rnd(-1.4, 1.4); dpos[i * 3 + 1] = rnd(-1.3, 1.7); dpos[i * 3 + 2] = rnd(.1, 1.4); dvel.push([rnd(-.02, .02), rnd(-.015, .01), rnd(-.01, .01)]); }
+  const dGeo = new T.BufferGeometry(); dGeo.setAttribute('position', new T.BufferAttribute(dpos, 3));
+  const dust = new T.Points(dGeo, new T.PointsMaterial({ size: .012, map: makeDust(), transparent: true, opacity: .4, depthWrite: false, blending: T.AdditiveBlending, color: col(0xffe8c8) }));
+  scene.add(dust);
+
+  return { swing, dev, ring, dpad, btnA, btnB, capStart, capSelect, lcd, lcdW, lcdH, body, lcdMat, dust, dvel, FZ, gears };
+}
+
+/* ───────────── post ───────────── */
+const FinalShader = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new T.Vector2(1, 1) }, uExp: { value: 1 }, uVig: { value: 1 } },
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime,uExp,uVig; uniform vec2 uRes; varying vec2 vUv;
+    vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+    float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+    void main(){
+      vec2 d=vUv-.5; float r=dot(d,d);
+      vec2 o=d*r*.005;                                           // aberasi tepi; lebih besar memisahkan R/B pada teks tipis
+      vec3 c=vec3(texture2D(tDiffuse,vUv+o).r,texture2D(tDiffuse,vUv).g,texture2D(tDiffuse,vUv-o).b);
+      c=aces(c*uExp);
+      float l=dot(c,vec3(.299,.587,.114));
+      c+=vec3(.05,.03,.0)*(1.-smoothstep(0.,.5,l));            // lift amber di area gelap
+      c=mix(vec3(l),c,1.08);
+      float v=smoothstep(.95,.18,length(d*vec2(1.,1.12))*1.22);
+      c*=mix(1.,v*v,uVig);
+      c=pow(c,vec3(1./2.2));
+      c+=(h(vUv*uRes+fract(uTime*13.))-.5)*.05;
+      gl_FragColor=vec4(c,1.);
+    }`
+};
+
+/* ───────────── main ───────────── */
+(async function main() {
+  const W = await build();
+  const boot = document.getElementById('boot');
+
+  /* screenshot main/ untuk layar; mobile pakai versi potret */
+  const shotSrc = innerWidth / innerHeight < .9 ? 'assets/screen/main-mobile.jpg?v=droid2' : 'assets/screen/main-desktop.jpg?v=droid2';
+  let shotAspect = 1.6, shotRoi = [0, 0, 1, 1];
+  const screenTex = new T.TextureLoader().load(shotSrc, t => {
+    shotAspect = t.image.width / t.image.height; shotRoi = brightRoi(t.image);   // layar diisi ruangan, bukan bingkai gelap
+    W.lcdMat.uniforms.uHasScreen.value = 1;
+    coverCrop(shotAspect, LW / LH, W.lcdMat.uniforms.uCrop.value, shotRoi);
+    BOOT.shot = true; markReady();
+  }, undefined, () => { BOOT.shot = true; markReady(); });
+  screenTex.minFilter = T.LinearFilter; screenTex.generateMipmaps = false;   // nilai sRGB mentah; shader yang mengonversi
+  W.lcdMat.uniforms.tScreen.value = screenTex;
+
+  // progress loader main/ (same-origin) ditampilkan di boot CRT
+  const pollMain = () => {
+    if (BOOT.ready) return;
+    try {
+      const d = iframe.contentDocument, pr = d && d.getElementById('boot-progress'), st = d && d.getElementById('boot-status');
+      if (pr) BOOT.p = Math.max(BOOT.p, pr.value / pr.max * .97);
+      if (st && st.textContent) BOOT.status = st.textContent.replace(/\.+$/, '').slice(0, 26);
+    } catch (e) { }
+  };
+
+  const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
+  const composer = new T.EffectComposer(renderer, rt);
+  composer.addPass(new T.RenderPass(scene, camera));
+  const bokeh = new T.BokehPass(scene, camera, { focus: 4, aperture: .02, maxblur: .006, width: 4, height: 4 });
+  composer.addPass(bokeh);
+  const bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), .62, .55, .9);
+  composer.addPass(bloom);
+  const final = new T.ShaderPass(FinalShader); composer.addPass(final);
+
+  /* quad morph: digambar langsung ke layar di atas hasil composer */
+  const ovMat = new T.ShaderMaterial({ uniforms: T.UniformsUtils.clone(CRT.uniforms), vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: CRT.fragmentShader, transparent: true, depthTest: false, depthWrite: false });
+  Object.assign(ovMat.uniforms, { tScreen: { value: screenTex }, tOsd: { value: osdTex }, tGlyph: { value: W.lcdMat.uniforms.tGlyph.value } });
+  ovMat.uniforms.uLinear.value = 0; ovMat.uniforms.uHasScreen.value = 1; ovMat.uniforms.uBright.value = 1;
+  const ovGeo = new T.PlaneGeometry(2, 2);                       // urutan vertex: TL, TR, BL, BR
+  const ov = new T.Mesh(ovGeo, ovMat); ov.frustumCulled = false;
+  const ovScene = new T.Scene(); ovScene.add(ov);
+  const ovCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  function resize() {
+    const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+    renderer.setPixelRatio(PR); renderer.setSize(w, h, false);
+    composer.setPixelRatio(PR); composer.setSize(w, h);
+    bloom.setSize(w * PR / 2, h * PR / 2);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    bokeh.uniforms.aspect.value = w / h;
+    final.uniforms.uRes.value.set(w * PR, h * PR);
+  }
+  resize(); addEventListener('resize', resize); if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+
+  /* rig kamera */
+  const tanH = Math.tan(camera.fov * PI / 360);
+  const frame = (tgt, hh, hw) => tgt.z + Math.max(hh / tanH, hw / (tanH * camera.aspect));
+  const idleFrame = () => { const t = new T.Vector3(0, .1, 0); return { t, p: t.clone().setZ(frame(t, 1.27, .64)) }; };
+  const lcdC = new T.Vector3(), lcdN = new T.Vector3(), tmpQ = new T.Quaternion();
+  const screenFrame = () => {                       // kamera tegak lurus layar, layar pas memenuhi viewport
+    W.lcd.getWorldPosition(lcdC); lcdN.set(0, 0, 1).applyQuaternion(W.lcd.getWorldQuaternion(tmpQ));
+    const d = Math.max(W.lcdH / 2 / tanH, W.lcdW / 2 / (tanH * camera.aspect));
+    return { t: lcdC.clone(), p: lcdC.clone().addScaledVector(lcdN, d) };
+  };
+  let mode = 'intro', modeT = 0;
+  const camPos = new T.Vector3(.28, 1.2, 1.05), camTgt = new T.Vector3(0, 1.08, .03), focusTgt = new T.Vector3(0, 1.08, .03);
+  const from = { p: camPos.clone(), t: camTgt.clone() };
+  const setMode = m => { from.p.copy(camPos); from.t.copy(camTgt); mode = m; modeT = 0; };
+  const mouse = new T.Vector2(), mouseS = new T.Vector2();
+  const DUR = { push: 1.2, morph: .9, reveal: .4 };
+
+  /* fisika ayun */
+  const sw = { th: RM ? .02 : .2, w: 0, tw: 0, tww: 0 };
+  const kick = (v, t = 0) => { sw.w += v; sw.tww += t; };
+
+  /* masuk ke situs */
+  function enter() {
+    if (ENTERING) return;
+    if (!BOOT.ready) { BOOT.flash = 'LOADING...'; BOOT.flashT = performance.now() + 1200; SFX.deny(); return; }
+    ENTERING = true; SFX.enter();
+    if (RM) { reveal(); return; }
+    setMode('push');
+  }
+  let alive = true;
+  function reveal() {
+    mode = 'reveal'; modeT = 0;
+    releaseMain();
+    canvas.classList.add('out');
+    setTimeout(teardown, DUR.reveal * 1000 + 60);
+  }
+  function teardown() {
+    alive = false;
+    removeEventListener('keydown', onKeyDown); removeEventListener('keyup', onKeyUp);
+    scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach(mt => { for (const k in mt) if (mt[k] && mt[k].isTexture) mt[k].dispose(); mt.dispose(); }); });
+    ovGeo.dispose(); ovMat.dispose(); screenTex.dispose(); osdTex.dispose(); rt.dispose(); composer.dispose && composer.dispose(); pmrem.dispose();
+    renderer.dispose(); renderer.forceContextLoss();
+    canvas.remove(); boot.remove();
+    if (AU.ctx) AU.ctx.close();
+    iframe.focus();
+  }
+
+  /* kontrol: START/A/Enter/tap layar = masuk, SELECT/Shift = suara, D-pad & B hanya umpan balik */
+  const ctlState = { A: 0, B: 0, START: 0, SELECT: 0 };
+  const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } };
+  function pressEdge(ctl) {
+    audioInit();
+    if (ctl === 'START' || ctl === 'A') enter();
+    else if (ctl === 'SELECT') {
+      AU.on = !AU.on; if (AU.master) AU.master.gain.value = AU.on ? .9 : 0;
+      BOOT.flash = AU.on ? 'SOUND ON' : 'SOUND OFF'; BOOT.flashT = performance.now() + 1200;
+    }
+    SFX.click();
+  }
+  function setCtl(ctl, down) {
+    if (ENTERING) return;
+    const was = ctlState[ctl]; ctlState[ctl] = down ? (was + 1) : Math.max(0, was - 1);
+    if (!was && down) { pressEdge(ctl); kick(rnd(-.03, .03)); vib(8); }
+  }
+  const keys = {}, dir = { u: 0, d: 0, l: 0, r: 0 };
+  const keyMap = { KeyZ: 'A', KeyJ: 'A', Space: 'A', KeyX: 'B', KeyK: 'B', Enter: 'START', ShiftLeft: 'SELECT', ShiftRight: 'SELECT' };
+  const dirMap = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+  function mergeDir() { for (const k in dir) dir[k] = padDir[k]; for (const c in keys) if (keys[c] && dirMap[c]) dir[dirMap[c]] = 1; }
+  function onKeyDown(e) {
+    if (e.repeat) { if (keyMap[e.code] || dirMap[e.code]) e.preventDefault(); return; }
+    if (keyMap[e.code]) { e.preventDefault(); keys[e.code] = 1; setCtl(keyMap[e.code], true); }
+    else if (dirMap[e.code]) { e.preventDefault(); if (!keys[e.code] && !ENTERING) { audioInit(); SFX.click(); } keys[e.code] = 1; }
+    mergeDir();
+  }
+  function onKeyUp(e) { if (keyMap[e.code] && keys[e.code]) { keys[e.code] = 0; setCtl(keyMap[e.code], false); } else keys[e.code] = 0; mergeDir(); }
+  addEventListener('keydown', onKeyDown); addEventListener('keyup', onKeyUp);
+  addEventListener('blur', () => { for (const k in keys) keys[k] = 0; ctlState.A = ctlState.B = ctlState.START = ctlState.SELECT = 0; ptrs.clear(); padDir = { u: 0, d: 0, l: 0, r: 0 }; mergeDir(); });
+  let padDir = { u: 0, d: 0, l: 0, r: 0 };
+
+  const ray = new T.Raycaster(), ndc = new T.Vector2();
+  const pickables = []; W.dev.traverse(o => { if (o.userData.ctl) pickables.push(o); });
+  const ptrs = new Map();
+  const setNdc = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(ndc, camera); };
+  function pick(e) { setNdc(e); for (const h of ray.intersectObjects(pickables, false)) if (h.object.userData.ctl) return h; return null; }
+  const local = new T.Vector3(), padPlane = new T.Plane();
+  function dpadDirAt(e) {
+    setNdc(e);
+    const n = new T.Vector3(0, 0, 1).applyQuaternion(W.dev.getWorldQuaternion(tmpQ));
+    padPlane.setFromNormalAndCoplanarPoint(n, W.dpad.getWorldPosition(new T.Vector3()));
+    const o = { u: 0, d: 0, l: 0, r: 0 };
+    if (!ray.ray.intersectPlane(padPlane, local)) return o;
+    W.dpad.worldToLocal(local); const x = local.x, y = local.y;
+    if (Math.hypot(x, y) < .016) return o;
+    const a = Math.atan2(y, x);
+    if (Math.abs(Math.sin(a)) > .38) o[y > 0 ? 'u' : 'd'] = 1;      // 8 arah, sektor utama lebar
+    if (Math.abs(Math.cos(a)) > .38) o[x > 0 ? 'r' : 'l'] = 1;
+    return o;
+  }
+  function recomputePad() { const o = { u: 0, d: 0, l: 0, r: 0 }; for (const p of ptrs.values()) if (p.ctl === 'dpad' && p.dir) for (const k in o) o[k] |= p.dir[k]; const changed = JSON.stringify(o) !== JSON.stringify(padDir); padDir = o; mergeDir(); if (changed && (o.u || o.d || o.l || o.r)) { SFX.click(); vib(5); } }
+  canvas.addEventListener('pointerdown', e => {
+    if (ENTERING) return;
+    canvas.focus({ preventScroll: true }); audioInit();
+    const h = pick(e); if (!h) { ptrs.set(e.pointerId, { ctl: 'bg', x: e.clientX }); return; }
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    const ctl = h.object.userData.ctl;
+    if (ctl === 'dpad') { ptrs.set(e.pointerId, { ctl, dir: dpadDirAt(e) }); recomputePad(); }
+    else if (ctl === 'screen') { ptrs.set(e.pointerId, { ctl }); SFX.click(); enter(); }
+    else if (ctl === 'body') { ptrs.set(e.pointerId, { ctl, x: e.clientX }); local.copy(h.point); W.dev.worldToLocal(local); kick(-local.x * .5, rnd(-.2, .2)); SFX.click(); }
+    else { ptrs.set(e.pointerId, { ctl }); setCtl(ctl, true); }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse') { const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); }
+    if (ENTERING) return;
+    const p = ptrs.get(e.pointerId); if (!p) {
+      if (e.pointerType === 'mouse') { const h = pick(e); canvas.style.cursor = h && h.object.userData.ctl !== 'body' ? 'pointer' : (h ? 'grab' : 'default'); }
+      return;
+    }
+    if (p.ctl === 'dpad') { p.dir = dpadDirAt(e); recomputePad(); }
+    else if (p.ctl === 'body') { const dx = e.clientX - p.x; p.x = e.clientX; kick(dx * .0016); }
+  });
+  const up = e => { const p = ptrs.get(e.pointerId); if (!p) return; ptrs.delete(e.pointerId); if (p.ctl === 'dpad') recomputePad(); else if (p.ctl in ctlState) setCtl(p.ctl, false); };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture', up);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  document.addEventListener('visibilitychange', () => { if (!AU.ctx || AU.ctx.state === 'closed') return; if (document.hidden) AU.ctx.suspend(); else AU.ctx.resume(); });
+
+  /* loop */
+  let last = performance.now(), time = 0, perf = { n: 0, t: 0, done: false };
+  const tmpV = new T.Vector3(), introDur = RM ? 1.2 : 4.2, ovCrop = new T.Vector4(), lcdCrop = new T.Vector4();
+  const corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([x, y]) => new T.Vector3(x, y, 0));
+  let first = true;
+  function loop(now) {
+    if (!alive) return;
+    requestAnimationFrame(loop);
+    const raw = Math.min(.25, (now - last) / 1000), dt = Math.min(.05, raw); last = now; time += dt;
+    pollMain(); drawOSD(now);
+
+    // ayun (pendulum di ring + sedikit puntir); diredam saat kamera menyorot layar
+    const still = mode === 'push' || mode === 'morph' || mode === 'reveal';
+    sw.w += (-11.5 * Math.sin(sw.th) - (still ? 14 : 1.6) * sw.w) * dt; sw.th += sw.w * dt; sw.th = clamp(sw.th, -.6, .6);
+    sw.tww += (-30 * sw.tw - (still ? 18 : 2.6) * sw.tww) * dt; sw.tw += sw.tww * dt;
+    if (still) { sw.th *= Math.exp(-dt * 8); sw.tw *= Math.exp(-dt * 8); }
+    W.swing.rotation.z = sw.th; W.swing.rotation.y = sw.tw * .25; W.ring.rotation.z = sw.th * .35;
+
+    // tombol
+    const k8 = 1 - Math.pow(.0005, dt);
+    const press = (obj, on, depth) => { obj.position.z = lerp(obj.position.z, obj.userData.base - (on ? depth : 0), k8); };
+    press(W.btnA, ctlState.A > 0, .012); press(W.btnB, ctlState.B > 0, .012);
+    press(W.capStart, ctlState.START > 0, .004); press(W.capSelect, ctlState.SELECT > 0, .004);
+    W.dpad.rotation.x = lerp(W.dpad.rotation.x, (dir.d - dir.u) * .1, k8); W.dpad.rotation.y = lerp(W.dpad.rotation.y, (dir.r - dir.l) * .1, k8);
+
+    // CRT hidup
+    W.lcdMat.uniforms.uTime.value = time; ovMat.uniforms.uTime.value = time;
+    if (!RM) { const gr = W.gears, a = time * .22; gr.big.rotation.z = a; gr.small.rotation.z = -a * gr.ratio + .2; gr.peek.rotation.z = -a * 1.4; }
+
+    // debu
+    const dp = W.dust.geometry.attributes.position.array;
+    for (let i = 0; i < W.dvel.length; i++) { const v = W.dvel[i]; dp[i * 3] += (v[0] + Math.sin(time * .3 + i) * .006) * dt; dp[i * 3 + 1] += v[1] * dt; dp[i * 3 + 2] += v[2] * dt; if (dp[i * 3 + 1] < -1.4) dp[i * 3 + 1] = 1.8; if (dp[i * 3 + 1] > 1.9) dp[i * 3 + 1] = -1.3; if (Math.abs(dp[i * 3]) > 1.6) dp[i * 3] *= -.95; if (dp[i * 3 + 2] < .08 || dp[i * 3 + 2] > 1.5) W.dvel[i][2] *= -1; }
+    W.dust.geometry.attributes.position.needsUpdate = true;
+
+    // kamera; transisi masuk ikut waktu nyata agar durasinya sama di perangkat lambat
+    modeT += ENTERING ? raw : dt;
+    mouseS.lerp(mouse, 1 - Math.pow(.02, dt));
+    const drift = RM ? 0 : 1;
+    if (mode === 'intro' || mode === 'idle') {
+      const g = idleFrame();
+      g.p.x += (mouseS.x * .16 + Math.sin(time * .21) * .03 * drift) * (g.p.z / 4.6);
+      g.p.y += (mouseS.y * .1 + Math.sin(time * .17) * .02 * drift) * (g.p.z / 4.6);
+      if (mode === 'intro') {
+        const u = clamp(modeT / introDur, 0, 1), e2 = ease(u);
+        camPos.lerpVectors(from.p, g.p, e2); camTgt.lerpVectors(from.t, g.t, e2);
+        camPos.y += Math.sin(u * PI) * .12;
+        focusTgt.lerpVectors(new T.Vector3(0, 1.08, .03), new T.Vector3(0, wy(630), W.FZ), clamp((u - .25) / .55, 0, 1));
+        if (u >= 1) { mode = 'idle'; modeT = 0; }
+      } else {
+        const blend = 1 - Math.pow(.004, dt);
+        camPos.lerp(g.p, blend); camTgt.lerp(g.t, blend);
+        focusTgt.lerp(tmpV.set(0, wy(630), W.FZ), 1 - Math.pow(.01, dt));
+      }
+    } else {
+      const g = screenFrame();
+      if (mode === 'push') {
+        const e2 = ease(clamp(modeT / DUR.push, 0, 1));
+        camPos.lerpVectors(from.p, g.p, e2); camTgt.lerpVectors(from.t, g.t, e2);
+        if (modeT >= DUR.push) { mode = 'morph'; modeT = 0; }
+      } else { camPos.copy(g.p); camTgt.copy(g.t); }
+    }
+    camera.position.copy(camPos);
+    camera.lookAt(camTgt);
+    camera.updateMatrixWorld();
+
+    // depth of field: fokus ke muka console, aperture lebar saat crane intro; mati saat push-in
+    bokeh.uniforms.focus.value = camera.position.distanceTo(focusTgt);
+    const introPhase = mode === 'intro' ? 1 - clamp(modeT / introDur, 0, 1) : 0;
+    bokeh.uniforms.aperture.value = .012 + introPhase * .05;
+    bokeh.uniforms.maxblur.value = .0035 + introPhase * .009;
+    bokeh.enabled = (mode === 'intro' || (!LOW && mode === 'idle'));
+
+    final.uniforms.uTime.value = time;
+    composer.render(dt);
+
+    // morph: quad dari 4 sudut LCD (terproyeksi) ke viewport penuh, efek CRT luruh
+    if (mode === 'morph' || mode === 'reveal') {
+      const u = mode === 'morph' ? clamp(modeT / DUR.morph, 0, 1) : 1, e2 = ease(u);
+      const pos = ovGeo.attributes.position;
+      corners.forEach((c, i) => {
+        tmpV.set(c.x * W.lcdW / 2, c.y * W.lcdH / 2, 0); W.lcd.localToWorld(tmpV).project(camera);
+        pos.setXY(i, lerp(tmpV.x, c.x, e2), lerp(tmpV.y, c.y, e2));
+      });
+      pos.needsUpdate = true;
+      coverCrop(shotAspect, LW / LH, lcdCrop, shotRoi); coverCrop(shotAspect, camera.aspect, ovCrop);   // ruangan → halaman penuh
+      ovMat.uniforms.uCrop.value.lerpVectors(lcdCrop, ovCrop, e2);
+      ovMat.uniforms.uMorph.value = e2;
+      ovMat.uniforms.uAlpha.value = clamp(u / .2, 0, 1);         // muncul halus di atas LCD yang sama
+      renderer.autoClear = false; renderer.setRenderTarget(null); renderer.render(ovScene, ovCam); renderer.autoClear = true;
+      if (mode === 'morph' && u >= 1) reveal();
+    }
+
+    if (first) { first = false; boot.classList.add('done'); setTimeout(() => boot.remove(), 1000); }
+    // resolusi adaptif
+    if (!perf.done && time > 1.5) { perf.n++; perf.t += dt; if (perf.n === 90) { perf.done = true; if (perf.t / perf.n > 1 / 38 && PR > 1) { PR = Math.max(1, PR - .5); resize(); } } }
+  }
+  requestAnimationFrame(loop);
+})().catch(err => {
+  console.error(err);
+  // tanpa WebGL: langsung tampilkan situs
+  canvas.remove(); const b = document.getElementById('boot'); if (b) b.remove();
+  releaseMain(); iframe.focus();
+});
+/* serahkan layar ke main/: aktifkan interaksi dan putar intro-nya (atau tandai agar diputar begitu main/ siap) */
+function releaseMain() {
+  window.clankerEntered = true;
+  iframe.removeAttribute('inert'); iframe.removeAttribute('aria-hidden'); iframe.removeAttribute('tabindex');
+  try { iframe.contentWindow.startIntro && iframe.contentWindow.startIntro(); } catch (e) { }
+}
+})();
+</script>
+</body>
+</html>
